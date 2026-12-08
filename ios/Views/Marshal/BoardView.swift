@@ -23,24 +23,21 @@ struct BoardView: View {
             VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("ALL RECORDED TIMES").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                        Spacer()
-                        Button {
-                            Task { await loadAll() }
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                                .foregroundColor(.rhGold)
-                        }
+                        SectionLabel(text: "All recorded times")
+                        Text("\(allTimes.count)")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(.rhBrand)
+                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .background(Color.rhBrandLight)
+                            .clipShape(Capsule())
+                        RefreshButton { Task { await loadAll() } }
                     }
 
                     if isLoading {
-                        ProgressView().tint(.rhGold).frame(maxWidth: .infinity)
+                        ProgressView().tint(.rhBrand).frame(maxWidth: .infinity)
                     } else if allTimes.isEmpty {
-                        Text("No times recorded yet")
-                            .font(.caption)
-                            .foregroundColor(.rhFG2)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 30)
+                        EmptyStateView(icon: "list.number", title: "No times recorded yet",
+                                       message: "Finish times from every stage appear here live.")
                     } else {
                         VStack(spacing: 0) {
                             HStack {
@@ -50,23 +47,24 @@ struct BoardView: View {
                                 Text("MARSHAL").frame(width: 70, alignment: .leading)
                                 Text("FLAG").frame(width: 50, alignment: .trailing)
                             }
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: 10, weight: .bold))
+                            .tracking(0.8)
                             .foregroundColor(.rhFG2)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 8)
                             .padding(.horizontal, 10)
-                            .background(Color.rhSurface2)
+                            .background(Color.rhBG)
 
                             ForEach(allTimes) { t in
                                 HStack {
                                     Text("#\(t.carNumber)")
-                                        .fontWeight(.bold)
+                                        .font(.system(size: 13, weight: .heavy))
+                                        .foregroundColor(.rhBrand)
                                         .frame(width: 44, alignment: .leading)
                                     Text(t.sectionCode ?? "—")
                                         .frame(width: 36, alignment: .leading)
                                     Text(formatElapsed(Double(t.elapsedSeconds ?? "")))
-                                        .font(.system(.caption, design: .monospaced))
-                                        .fontWeight(.semibold)
-                                        .foregroundColor(.rhGold)
+                                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                        .foregroundColor(.rhFG)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     Text(t.marshalName ?? "—")
                                         .font(.system(size: 10))
@@ -79,15 +77,15 @@ struct BoardView: View {
                                 .font(.system(size: 12))
                                 .padding(.vertical, 8)
                                 .padding(.horizontal, 10)
-                                .background(t.isJumpStart.value ? Color.rhRed.opacity(0.08) :
-                                            t.isDnf.value     ? Color.rhAmber.opacity(0.06) :
+                                .background(t.isJumpStart.value ? Color.rhRedLight :
+                                            t.isDnf.value     ? Color.rhAmberLight :
                                             Color.clear)
                                 Divider().overlay(Color.rhBorder)
                             }
                         }
                         .background(Color.rhSurface)
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhBorder))
+                        .cornerRadius(10)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rhBorder))
                     }
                 }
                 .rhCard()
@@ -111,7 +109,7 @@ struct BoardView: View {
             VStack(spacing: 4) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.seal.fill")
-                        .foregroundColor(.rhGreen)
+                        .foregroundColor(.white)
                         .font(.system(size: 18))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Car #\(t.carNumber) finished \(t.section)")
@@ -130,7 +128,7 @@ struct BoardView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(Color(red: 0.08, green: 0.45, blue: 0.25))
+                .background(Color.rhGreen)
                 .cornerRadius(12)
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
             }
@@ -143,7 +141,7 @@ struct BoardView: View {
         } // ZStack
     }
 
-    private func loadAll(initial: Bool) async {
+    private func loadAll(initial: Bool = false) async {
         if initial { isLoading = true }
         do {
             let r = try await APIService.shared.recentTimes()
@@ -179,27 +177,6 @@ struct BoardView: View {
 
     @ViewBuilder
     private func boardBadge(_ t: FFTime) -> some View {
-        if t.isJumpStart.value {
-            Text("JUMP")
-                .font(.system(size: 9, weight: .bold))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.rhRed)
-                .foregroundColor(.white)
-                .cornerRadius(4)
-        } else if t.isDnf.value {
-            Text("DNF")
-                .font(.system(size: 9, weight: .bold))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.rhAmber)
-                .foregroundColor(.black)
-                .cornerRadius(4)
-        } else {
-            Text("OK")
-                .font(.system(size: 9, weight: .bold))
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(Color.rhGreen)
-                .foregroundColor(.black)
-                .cornerRadius(4)
-        }
+        timeStatusPill(t)
     }
 }

@@ -59,10 +59,10 @@ struct AdminView: View {
         VStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text("SELECT ACTIVE EVENT").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                    SectionLabel(text: "SELECT ACTIVE EVENT")
                     Spacer()
                     Button { Task { await loadEvents() } } label: {
-                        Image(systemName: "arrow.clockwise").foregroundColor(.rhGold)
+                        Image(systemName: "arrow.clockwise").foregroundColor(.rhBrand)
                     }
                 }
 
@@ -93,19 +93,19 @@ struct AdminView: View {
                                         .multilineTextAlignment(.leading)
                                     Text(ev.status.uppercased())
                                         .font(.caption2)
-                                        .foregroundColor(ev.status == "active" ? .rhGreen : .rhGold)
+                                        .foregroundColor(ev.status == "active" ? .rhGreen : .rhBrand)
                                         .tracking(0.8)
                                 }
                                 Spacer()
                                 if isSettingEvent {
-                                    ProgressView().tint(.rhGold)
+                                    ProgressView().tint(.rhBrand)
                                 } else {
                                     Text("SET ACTIVE")
                                         .font(.caption2.weight(.bold))
-                                        .foregroundColor(.rhBG)
+                                        .foregroundColor(.white)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(Color.rhGold)
+                                        .background(Color.rhBrand)
                                         .cornerRadius(6)
                                 }
                             }
@@ -127,7 +127,7 @@ struct AdminView: View {
     private var pinsTab: some View {
         VStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("GENERATE DRIVER PINS").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                SectionLabel(text: "GENERATE DRIVER PINS")
                 Text("One driver per line: CAR,DriverName,CoDriver,Class")
                     .font(.caption)
                     .foregroundColor(.rhFG2)
@@ -138,7 +138,7 @@ struct AdminView: View {
                     .background(Color.rhSurface2)
                     .cornerRadius(8)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhBorder))
-                    .accentColor(.rhGold)
+                    .accentColor(.rhBrand)
                     .font(.system(.caption, design: .monospaced))
 
                 if !genResult.isEmpty {
@@ -148,7 +148,7 @@ struct AdminView: View {
                 Button("Generate PINs") {
                     Task { await generatePins() }
                 }
-                .buttonStyle(GoldButton())
+                .buttonStyle(BrandButton())
                 .disabled(isGenerating || driversCSV.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(14)
@@ -156,10 +156,10 @@ struct AdminView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("CURRENT DRIVER LOGINS").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                    SectionLabel(text: "CURRENT DRIVER LOGINS")
                     Spacer()
                     Button { Task { await loadPins() } } label: {
-                        Image(systemName: "arrow.clockwise").foregroundColor(.rhGold)
+                        Image(systemName: "arrow.clockwise").foregroundColor(.rhBrand)
                     }
                 }
 
@@ -172,7 +172,7 @@ struct AdminView: View {
                         HStack {
                             Text("#\(p.carNumber)")
                                 .fontWeight(.bold)
-                                .foregroundColor(.rhGold)
+                                .foregroundColor(.rhBrand)
                                 .frame(width: 40, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.driverName).font(.system(size: 13))
@@ -186,7 +186,7 @@ struct AdminView: View {
                             Spacer()
                             Text(p.pin)
                                 .font(.system(size: 22, weight: .bold, design: .monospaced))
-                                .foregroundColor(.rhGold)
+                                .foregroundColor(.rhBrand)
                                 .tracking(4)
                         }
                         .padding(.vertical, 8)
@@ -203,7 +203,7 @@ struct AdminView: View {
     // MARK: - Sections tab
     private var sectionsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ADD SECTION").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+            SectionLabel(text: "ADD SECTION")
 
             formField("Code (e.g. SS1)", text: $asCode)
             formField("Section Name", text: $asName)
@@ -224,7 +224,7 @@ struct AdminView: View {
             Button("Add Section") {
                 Task { await addSection() }
             }
-            .buttonStyle(GoldButton())
+            .buttonStyle(BrandButton())
         }
         .padding(14)
         .rhCard()
@@ -234,7 +234,7 @@ struct AdminView: View {
     // MARK: - Marshals tab
     private var marshalsTab: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("ADD MARSHAL").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+            SectionLabel(text: "ADD MARSHAL")
 
             formField("Full Name", text: $amName)
             formField("Username", text: $amUser, autoCapitalize: false)
@@ -260,7 +260,7 @@ struct AdminView: View {
             Button("Add Marshal") {
                 Task { await addMarshal() }
             }
-            .buttonStyle(GoldButton())
+            .buttonStyle(BrandButton())
         }
         .padding(14)
         .rhCard()
@@ -273,12 +273,12 @@ struct AdminView: View {
                             keyboard: UIKeyboardType = .default,
                             autoCapitalize: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2).foregroundColor(.rhFG2).tracking(0.5)
+            Text(label.uppercased()).font(.system(size: 11, weight: .bold)).foregroundColor(.rhFG2).tracking(1)
             TextField("", text: text)
                 .keyboardType(keyboard)
                 .autocapitalization(autoCapitalize ? .words : .none)
                 .foregroundColor(.rhFG)
-                .accentColor(.rhGold)
+                .accentColor(.rhBrand)
                 .rhField()
         }
     }
@@ -286,10 +286,10 @@ struct AdminView: View {
     @ViewBuilder
     private func formFieldSecure(_ label: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2).foregroundColor(.rhFG2).tracking(0.5)
+            Text(label.uppercased()).font(.system(size: 11, weight: .bold)).foregroundColor(.rhFG2).tracking(1)
             SecureField("", text: text)
                 .foregroundColor(.rhFG)
-                .accentColor(.rhGold)
+                .accentColor(.rhBrand)
                 .rhField()
         }
     }

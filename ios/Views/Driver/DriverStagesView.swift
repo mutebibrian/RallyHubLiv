@@ -7,12 +7,11 @@ struct DriverStagesView: View {
         ScrollView {
             VStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("STAGE STATUS").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                    SectionLabel(text: "Stage status")
 
                     if vm.sections.isEmpty {
-                        Text("Loading stages…")
-                            .font(.caption).foregroundColor(.rhFG2)
-                            .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 24)
+                        EmptyStateView(icon: "flag.2.crossed.fill", title: "Loading stages…",
+                                       message: "Stage status updates live from race control.")
                     } else {
                         // Group by leg
                         let leg1 = vm.sections.filter { ($0.leg ?? 1) == 1 }
@@ -20,18 +19,18 @@ struct DriverStagesView: View {
 
                         if !leg1.isEmpty {
                             if !leg2.isEmpty {
-                                Text("LEG 1").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                                SectionLabel(text: "Leg 1", color: .rhBrand)
                                     .padding(.bottom, 2)
                             }
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                                 ForEach(leg1) { sec in SectionStatusCard(section: sec) }
                             }
                         }
 
                         if !leg2.isEmpty {
-                            Text("LEG 2").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                            SectionLabel(text: "Leg 2", color: .rhBrand)
                                 .padding(.top, 6).padding(.bottom, 2)
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                                 ForEach(leg2) { sec in SectionStatusCard(section: sec) }
                             }
                         }
@@ -130,10 +129,7 @@ struct DriverResultsView: View {
     private var heroHeader: some View {
         ZStack(alignment: .bottomLeading) {
             // Dark gradient background
-            LinearGradient(
-                colors: [Color(hex: "0A0A0A"), Color(hex: "1C1C1E")],
-                startPoint: .top, endPoint: .bottom
-            )
+            LinearGradient.rhBrand
             .frame(height: 110)
 
             // Subtle checkered pattern overlay
@@ -156,11 +152,12 @@ struct DriverResultsView: View {
             HStack(alignment: .bottom, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("🏁")
-                            .font(.system(size: 20))
+                        Image(systemName: "flag.checkered")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white.opacity(0.8))
                         Text("STAGE RESULTS")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(Color.rhGold.opacity(0.9))
+                            .foregroundColor(.white.opacity(0.75))
                             .tracking(2.5)
                     }
                     Text("MY PERFORMANCE")
@@ -170,19 +167,7 @@ struct DriverResultsView: View {
                 }
                 Spacer()
                 // Live indicator
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(Color.rhGreen)
-                        .frame(width: 7, height: 7)
-                    Text("LIVE")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(Color.rhGreen)
-                        .tracking(1.5)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Color.rhGreen.opacity(0.15))
-                .cornerRadius(20)
+                LivePill()
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 16)
@@ -196,7 +181,7 @@ struct DriverResultsView: View {
                 label: "STAGES",
                 value: "\(vm.results.filter { !$0.isDnf.value }.count)",
                 icon: "flag.checkered",
-                accent: Color.rhGold
+                accent: Color.rhBrand
             )
             Divider().frame(height: 36).overlay(Color.rhBorder)
             statCell(
@@ -256,7 +241,7 @@ struct DriverResultsView: View {
                 // SS badge
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
-                        .fill(isDnf ? Color.rhRed : isBest ? Color.rhGreen : Color(hex: "1C1C1E"))
+                        .fill(isDnf ? Color.rhRed : isBest ? Color.rhGreen : Color.rhBrand)
                         .frame(width: 54, height: 54)
                     VStack(spacing: 1) {
                         Text("SS")
@@ -311,7 +296,7 @@ struct DriverResultsView: View {
                     } else {
                         Text(formatElapsed(Double(r.elapsedSeconds ?? "") ?? 0))
                             .font(.system(size: 20, weight: .black, design: .monospaced))
-                            .foregroundColor(isBest ? Color.rhGreen : Color.rhGold)
+                            .foregroundColor(isBest ? Color.rhGreen : Color.rhFG)
                         Text("elapsed")
                             .font(.system(size: 9))
                             .foregroundColor(Color.rhFG2)
@@ -336,9 +321,9 @@ struct DriverResultsView: View {
             }
         }
         .background(Color.rhSurface)
-        .cornerRadius(12)
+        .cornerRadius(14)
         .overlay(
-            RoundedRectangle(cornerRadius: 12)
+            RoundedRectangle(cornerRadius: 14)
                 .stroke(isBest ? Color.rhGreen.opacity(0.6) :
                         isDnf  ? Color.rhRed.opacity(0.4)   :
                         Color.rhBorder, lineWidth: isBest ? 1.5 : 1)
@@ -352,11 +337,11 @@ struct DriverResultsView: View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(Color.rhGold.opacity(0.1))
+                    .fill(Color.rhBrand.opacity(0.1))
                     .frame(width: 80, height: 80)
                 Image(systemName: "flag.checkered")
                     .font(.system(size: 34))
-                    .foregroundColor(Color.rhGold.opacity(0.5))
+                    .foregroundColor(Color.rhBrand.opacity(0.5))
             }
             Text("No Results Yet")
                 .font(.system(size: 18, weight: .bold))
@@ -399,8 +384,7 @@ struct DriverResultsView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .background(
-            LinearGradient(colors: [Color(hex: "0E6B3A"), Color(hex: "16A34A")],
-                           startPoint: .leading, endPoint: .trailing)
+            Color.rhGreen
         )
         .cornerRadius(14)
         .shadow(color: Color.black.opacity(0.25), radius: 10, y: 4)
@@ -442,7 +426,7 @@ struct DriverCommsView: View {
         var title: String { switch self { case .overtake: return "OVERTAKE"; case .sos: return "SOS"; case .danger: return "DANGER"; case .okQuit: return "OK / QUIT" } }
         var subtitle: String { switch self { case .overtake: return "REQUEST TO PASS"; case .sos: return "EMERGENCY ONLY"; case .danger: return "HAZARD AHEAD"; case .okQuit: return "ALL CLEAR / CANCEL" } }
         var icon: String { switch self { case .overtake: return "forward.fill"; case .sos: return "plus"; case .danger: return "exclamationmark.triangle.fill"; case .okQuit: return "checkmark" } }
-        var color: Color { switch self { case .overtake: return Color(red:0.18,green:0.32,blue:0.78); case .sos: return Color(red:0.65,green:0.10,blue:0.10); case .danger: return Color(red:0.78,green:0.44,blue:0.10); case .okQuit: return Color(red:0.18,green:0.46,blue:0.18) } }
+        var color: Color { switch self { case .overtake: return .rhBrand; case .sos: return .rhRed; case .danger: return .rhAmber; case .okQuit: return .rhGreen } }
         var priority: String { switch self { case .sos, .danger: return "urgent"; default: return "normal" } }
         var message: String { switch self { case .overtake: return "OVERTAKE REQUEST"; case .sos: return "SOS — EMERGENCY"; case .danger: return "DANGER — HAZARD AHEAD"; case .okQuit: return "OK / QUIT — ALL CLEAR" } }
     }
@@ -452,33 +436,33 @@ struct DriverCommsView: View {
             VStack(spacing: 0) {
                 // Status bar
                 HStack {
-                    Circle().fill(Color.green).frame(width: 8, height: 8)
-                    Text("COM PANEL ACTIVE").font(.system(size: 11, weight: .semibold)).foregroundColor(.green).tracking(1)
+                    Circle().fill(Color.rhGreen).frame(width: 8, height: 8)
+                    Text("COM PANEL ACTIVE").font(.system(size: 11, weight: .bold)).foregroundColor(.rhGreen).tracking(1)
                     Spacer()
                     if !sentMsg.isEmpty {
-                        Text(sentMsg).font(.system(size: 11)).foregroundColor(.green)
+                        Text(sentMsg).font(.system(size: 11, weight: .semibold)).foregroundColor(.rhGreen)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(Color.black)
+                .background(Color.rhSurface)
 
                 // 2×2 grid
-                let btnH = (geo.size.height - 40) / 2
-                VStack(spacing: 3) {
-                    HStack(spacing: 3) {
+                let btnH = max((geo.size.height - 60) / 2, 120)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) {
                         comButton(.overtake, height: btnH)
                         comButton(.sos,      height: btnH)
                     }
-                    HStack(spacing: 3) {
+                    HStack(spacing: 10) {
                         comButton(.danger,   height: btnH)
                         comButton(.okQuit,   height: btnH)
                     }
                 }
-                .background(Color.black)
+                .padding(10)
             }
         }
-        .background(Color.black.ignoresSafeArea())
+        .background(Color.rhBG.ignoresSafeArea())
         .alert(item: $confirmAction) { action in
             Alert(
                 title: Text(action.title),
@@ -519,7 +503,8 @@ struct DriverCommsView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .cornerRadius(6)
+            .cornerRadius(20)
+            .shadow(color: action.color.opacity(0.3), radius: 8, y: 4)
         }
         .disabled(sending)
     }

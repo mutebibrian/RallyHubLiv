@@ -55,7 +55,7 @@ struct MarshalRootView: View {
                             }
                     }
                 }
-                .accentColor(.rhGold)
+                .tint(.rhBrand)
             }
         }
         .onAppear {
@@ -67,38 +67,11 @@ struct MarshalRootView: View {
     }
 
     private var navBar: some View {
-        HStack {
-            Text("🏁 RALLYHUB")
-                .font(.system(size: 17, weight: .black))
-                .foregroundColor(.rhGold)
-                .tracking(2)
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(user.role == "admin" ? "Admin" : "Marshal")
-                    .font(.caption2)
-                    .foregroundColor(.rhFG2)
-                Text(user.name)
-                    .font(.caption)
-                    .foregroundColor(.rhFG)
-            }
-
-            Button {
-                Task { await auth.logout() }
-            } label: {
-                Text("Logout")
-                    .font(.caption)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.rhBorder))
-                    .foregroundColor(.rhFG2)
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .background(Color.rhSurface)
-        .overlay(Rectangle().frame(height: 1).foregroundColor(.rhBorder), alignment: .bottom)
+        RHTopBar(
+            roleLabel: user.role == "admin" ? "Admin" : "Marshal",
+            userLine: user.name,
+            onLogout: { Task { await auth.logout() } }
+        )
     }
 }
 
@@ -128,7 +101,7 @@ struct AlertBanner: View {
                         .cornerRadius(5)
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
+                    .padding(.vertical, 10)
                     .background(Color.rhRed)
 
                     if alert.id != alerts.last?.id {

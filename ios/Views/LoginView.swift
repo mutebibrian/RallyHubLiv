@@ -7,151 +7,188 @@ struct LoginView: View {
     // Marshal fields
     @State private var username = ""
     @State private var password = ""
+    @State private var showPassword = false
 
     // Driver fields
     @State private var carNumber = ""
     @State private var pin = ""
 
-    enum LoginTab { case marshal, driver }
+    enum LoginTab: String, CaseIterable { case marshal = "Marshal", driver = "Driver" }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 28) {
+            VStack(spacing: 24) {
                 // Logo
-                VStack(spacing: 6) {
-                    Text("🏁")
-                        .font(.system(size: 56))
-                    Text("RALLYHUB")
-                        .font(.system(size: 32, weight: .black, design: .rounded))
-                        .foregroundColor(.rhGold)
-                        .tracking(4)
-                    Text("Marshal & Driver Live Portal")
-                        .font(.caption)
+                VStack(spacing: 8) {
+                    RHLogo(width: 250)
+                    Text("LIVE STAGE TIMING")
+                        .font(.system(size: 12, weight: .heavy))
+                        .tracking(3)
+                        .foregroundColor(.rhFG)
+                    Text("Marshal & Driver Portal")
+                        .font(.system(size: 13))
                         .foregroundColor(.rhFG2)
                 }
-                .padding(.top, 60)
+                .padding(.top, 48)
 
-                // Tab picker
-                Picker("Login as", selection: $tab) {
-                    Text("🎯 Marshal").tag(LoginTab.marshal)
-                    Text("🏎️ Driver").tag(LoginTab.driver)
+                // Role switcher
+                HStack(spacing: 0) {
+                    ForEach(LoginTab.allCases, id: \.self) { t in
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) { tab = t }
+                        } label: {
+                            Text(t.rawValue)
+                                .font(.system(size: 15, weight: tab == t ? .bold : .medium))
+                                .foregroundColor(tab == t ? .rhBrand : .rhFG2)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 11)
+                                        .fill(tab == t ? Color.white : Color.clear)
+                                        .shadow(color: .black.opacity(tab == t ? 0.08 : 0), radius: 2, y: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
+                .padding(4)
+                .background(Color(hex: "E4E8EF"))
+                .cornerRadius(14)
 
-                // Form
-                VStack(spacing: 16) {
-                    if tab == .marshal {
-                        marshalForm
-                    } else {
-                        driverForm
+                // Form card
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(tab.rawValue) sign in")
+                            .font(.system(size: 20, weight: .heavy))
+                            .foregroundColor(.rhFG)
+                        Text(tab == .marshal ? "Record start and finish times for your stage."
+                                             : "Use your temporary PIN issued before the event.")
+                            .font(.system(size: 13))
+                            .foregroundColor(.rhFG2)
                     }
 
-                    // Error
+                    if tab == .marshal { marshalFields } else { driverFields }
+
                     if let err = auth.error {
-                        Text(err)
-                            .foregroundColor(.rhRed)
-                            .font(.caption)
-                            .multilineTextAlignment(.center)
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text(err).font(.system(size: 13))
+                        }
+                        .foregroundColor(.rhRed)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.rhRedLight)
+                        .cornerRadius(10)
                     }
-                }
-                .padding(.horizontal)
 
-                Spacer(minLength: 40)
+                    Button {
+                        submit()
+                    } label: {
+                        ZStack {
+                            Text("Sign in as \(tab.rawValue)").opacity(auth.isLoading ? 0 : 1)
+                            if auth.isLoading { ProgressView().tint(.white) }
+                        }
+                    }
+                    .buttonStyle(BrandButton())
+                    .disabled(auth.isLoading || !canSubmit)
+                    .padding(.top, 4)
+                }
+                .padding(20)
+                .background(Color.rhSurface)
+                .cornerRadius(20)
+                .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
+
+                Text("Trouble signing in? Contact the event's timing control.")
+                    .font(.system(size: 12))
+                    .foregroundColor(.rhFG3)
+                    .multilineTextAlignment(.center)
+
+                Spacer(minLength: 24)
             }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(Color.rhBG.ignoresSafeArea())
         .onChange(of: tab) { _ in auth.error = nil }
     }
 
-    // MARK: - Marshal form
-    @ViewBuilder
-    private var marshalForm: some View {
-        VStack(spacing: 12) {
-            Text("Marshal Login")
-                .font(.headline)
-                .foregroundColor(.rhGold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("USERNAME").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                TextField("", text: $username)
-                    .autocapitalization(.none)
-                    .disableAutocorrection(true)
-                    .foregroundColor(.rhFG)
-                    .accentColor(.rhGold)
-                    .rhField()
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("PASSWORD").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                SecureField("", text: $password)
-                    .foregroundColor(.rhFG)
-                    .accentColor(.rhGold)
-                    .rhField()
-            }
-
-            Button("Login as Marshal") {
-                Task { await auth.loginMarshal(username: username, password: password) }
-            }
-            .buttonStyle(GoldButton())
-            .disabled(auth.isLoading)
-            .overlay {
-                if auth.isLoading { ProgressView().tint(.black) }
-            }
-
-            Text("Default admin: admin / Rally2026!")
-                .font(.caption2)
-                .foregroundColor(.rhFG2.opacity(0.6))
-        }
-        .rhCard()
+    private var canSubmit: Bool {
+        tab == .marshal ? (!username.isEmpty && !password.isEmpty)
+                        : (!carNumber.isEmpty && !pin.isEmpty)
     }
 
-    // MARK: - Driver form
+    private func submit() {
+        if tab == .marshal {
+            Task { await auth.loginMarshal(username: username, password: password) }
+        } else {
+            Task { await auth.loginDriver(car: carNumber, pin: pin) }
+        }
+    }
+
+    // MARK: - Marshal fields
     @ViewBuilder
-    private var driverForm: some View {
-        VStack(spacing: 12) {
-            Text("Driver Login")
-                .font(.headline)
-                .foregroundColor(.rhGold)
-                .frame(maxWidth: .infinity, alignment: .leading)
+    private var marshalFields: some View {
+        iconField(icon: "person.fill") {
+            TextField("Username", text: $username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .textContentType(.username)
+        }
+        iconField(icon: "lock.fill") {
+            HStack {
+                Group {
+                    if showPassword {
+                        TextField("Password", text: $password)
+                    } else {
+                        SecureField("Password", text: $password)
+                    }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .textContentType(.password)
+                .submitLabel(.go)
+                .onSubmit { if canSubmit { submit() } }
 
-            Text("Use your temporary PIN issued before the event")
-                .font(.caption)
-                .foregroundColor(.rhFG2)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("CAR NUMBER").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                TextField("", text: $carNumber)
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.rhFG)
-                    .accentColor(.rhGold)
-                    .rhField()
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("4-DIGIT PIN").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                SecureField("", text: $pin)
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.rhFG)
-                    .accentColor(.rhGold)
-                    .rhField()
-            }
-
-            Button("Login as Driver") {
-                Task { await auth.loginDriver(car: carNumber, pin: pin) }
-            }
-            .buttonStyle(GoldButton())
-            .disabled(auth.isLoading)
-            .overlay {
-                if auth.isLoading { ProgressView().tint(.black) }
+                Button(showPassword ? "Hide" : "Show") { showPassword.toggle() }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.rhBrand)
             }
         }
-        .rhCard()
+    }
+
+    // MARK: - Driver fields
+    @ViewBuilder
+    private var driverFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(text: "Car number")
+            TextField("", text: $carNumber)
+                .keyboardType(.numberPad)
+                .font(.system(size: 28, weight: .bold, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .foregroundColor(.rhFG)
+                .rhField()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel(text: "4-digit PIN")
+            SecureField("", text: $pin)
+                .keyboardType(.numberPad)
+                .font(.system(size: 28, weight: .bold, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .foregroundColor(.rhFG)
+                .rhField()
+        }
+    }
+
+    private func iconField<Content: View>(icon: String, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundColor(.rhFG3)
+                .frame(width: 20)
+            content()
+                .foregroundColor(.rhFG)
+        }
+        .rhField()
     }
 }

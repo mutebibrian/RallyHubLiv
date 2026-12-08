@@ -17,21 +17,25 @@ struct SectionsStatusView: View {
         ScrollView {
             VStack(spacing: 14) {
 
+                // Summary counts
+                HStack(spacing: 10) {
+                    StatTile(label: "Open", value: "\(count("open"))", color: .rhGreen)
+                    StatTile(label: "Red flag", value: "\(count("red_flag"))", color: .rhAmber)
+                    StatTile(label: "Closed", value: "\(count("closed"))", color: .rhRed)
+                }
+
                 // Section grid
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("STAGE STATUS").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                    SectionLabel(text: "Stage status")
                     Text("Tap a section to change its status")
-                        .font(.caption)
+                        .font(.system(size: 13))
                         .foregroundColor(.rhFG2)
 
                     if vm.sections.isEmpty {
-                        Text("No sections configured yet")
-                            .font(.caption)
-                            .foregroundColor(.rhFG2)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 20)
+                        EmptyStateView(icon: "flag.slash", title: "No sections yet",
+                                       message: "Sections configured by the organiser will appear here.")
                     } else {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                             ForEach(vm.sections) { sec in
                                 SectionStatusCard(section: sec)
                                     .onTapGesture {
@@ -46,20 +50,24 @@ struct SectionsStatusView: View {
 
                 // COM Box sender
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("SEND COM MESSAGE").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                    HStack(spacing: 8) {
+                        Image(systemName: "megaphone.fill").foregroundColor(.rhBrand)
+                        SectionLabel(text: "Send COM message")
+                    }
 
                     TextEditor(text: $commMessage)
                         .frame(height: 90)
                         .foregroundColor(.rhFG)
                         .scrollContentBackground(.hidden)
+                        .padding(8)
                         .background(Color.rhSurface2)
-                        .cornerRadius(8)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhBorder))
-                        .accentColor(.rhGold)
+                        .cornerRadius(12)
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.rhBorder))
+                        .accentColor(.rhBrand)
 
                     // Target picker
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("TARGET").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+                        SectionLabel(text: "Target")
                         Picker("Target", selection: $commTarget) {
                             Text("All Drivers").tag("all")
                             Text("Specific Car").tag("specific")
@@ -71,11 +79,12 @@ struct SectionsStatusView: View {
                         TextField("Car #", text: $commCar)
                             .keyboardType(.numberPad)
                             .foregroundColor(.rhFG)
-                            .accentColor(.rhGold)
+                            .accentColor(.rhBrand)
                             .rhField()
                     }
 
                     // Priority
+                    SectionLabel(text: "Priority")
                     Picker("Priority", selection: $commPriority) {
                         Text("Normal").tag("normal")
                         Text("🚨 Urgent").tag("urgent")
@@ -83,15 +92,15 @@ struct SectionsStatusView: View {
                     .pickerStyle(.segmented)
 
                     if !commSent.isEmpty {
-                        Text(commSent)
-                            .font(.caption)
+                        Label(commSent, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.rhGreen)
                     }
 
                     Button("Send Message") {
                         Task { await sendComm() }
                     }
-                    .buttonStyle(GoldButton())
+                    .buttonStyle(BrandButton())
                     .disabled(isSendingComm || commMessage.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .rhCard()
@@ -112,6 +121,10 @@ struct SectionsStatusView: View {
         }
     }
 
+    private func count(_ status: String) -> Int {
+        vm.sections.filter { $0.status == status }.count
+    }
+
     private func setStatus(_ status: String) {
         guard let sec = selectedForStatus else { return }
         Task { await vm.setStatus(status, for: sec) }
@@ -127,7 +140,7 @@ struct SectionsStatusView: View {
             priority: commPriority
         )
         commMessage = ""; commCar = ""
-        commSent = "✅ Message sent"
+        commSent = "Message sent"
         isSendingComm = false
         Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
@@ -140,23 +153,29 @@ struct SectionStatusCard: View {
     let section: Section
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(section.sectionCode)
-                .font(.system(size: 15, weight: .bold))
-                .foregroundColor(.rhFG)
-            Text(section.sectionName)
-                .font(.caption)
-                .foregroundColor(.rhFG2)
-                .lineLimit(1)
-            StatusBadge(status: section.status)
+        let color = Color.statusColor(section.status)
+        HStack(spacing: 0) {
+            Rectangle().fill(color).frame(width: 4)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    CodeBadge(code: section.sectionCode)
+                    Spacer(minLength: 4)
+                    Text("\(section.distanceKm) km")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.rhFG3)
+                }
+                Text(section.sectionName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.rhFG)
+                    .lineLimit(1)
+                StatusBadge(status: section.status)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color.statusColor(section.status).opacity(0.08))
-        .cornerRadius(8)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.statusColor(section.status).opacity(0.3), lineWidth: 1)
-        )
+        .background(Color.rhSurface)
+        .cornerRadius(12)
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.rhBorder, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 }

@@ -12,20 +12,25 @@ struct FlashOverlayView: View {
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.93).ignoresSafeArea()
+            LinearGradient(colors: [Color.rhBrandDark, Color.rhNight], startPoint: .top, endPoint: .bottom)
+                .opacity(0.97)
+                .ignoresSafeArea()
                 .onTapGesture { onDismiss() }
 
             VStack(spacing: 20) {
                 // Header
                 Text("FLYING FINISH")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(.rhFG2)
+                    .foregroundColor(.white.opacity(0.6))
                     .tracking(5)
 
                 // Section
                 Text(result.sectionName ?? result.sectionCode ?? "")
                     .font(.system(size: 22, weight: .black))
-                    .foregroundColor(.rhGold)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .background(Color.white.opacity(0.14))
+                    .cornerRadius(12)
 
                 // Time display
                 if result.isDnf.value {
@@ -36,43 +41,45 @@ struct FlashOverlayView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text("\(minutes)")
                             .font(.system(size: 72, weight: .black, design: .monospaced))
-                            .foregroundColor(.rhFG)
+                            .foregroundColor(.white)
                         Text(":")
                             .font(.system(size: 48, weight: .black, design: .monospaced))
-                            .foregroundColor(.rhFG2)
+                            .foregroundColor(.white.opacity(0.8))
                         Text(String(format: "%06.3f", seconds))
                             .font(.system(size: 48, weight: .black, design: .monospaced))
-                            .foregroundColor(.rhFG2)
+                            .foregroundColor(.white.opacity(0.8))
                     }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 } else {
                     Text("Recorded")
                         .font(.system(size: 48, weight: .black))
-                        .foregroundColor(.rhFG)
+                        .foregroundColor(.white)
                 }
 
                 // Status badge
                 if result.isDnf.value {
-                    statusPill("DID NOT FINISH", bg: .rhAmber, fg: .black)
+                    statusPill("DID NOT FINISH", bg: .rhAmber, fg: .white)
                 } else if result.isJumpStart.value {
                     VStack(spacing: 8) {
-                        statusPill("⚠️ JUMP START FLAGGED", bg: .rhRed, fg: .white)
+                        statusPill("JUMP START FLAGGED", bg: .rhRed, fg: .white)
                         Text("Penalty may apply — contact clerk of course")
                             .font(.caption)
-                            .foregroundColor(.rhFG2)
+                            .foregroundColor(.white.opacity(0.65))
                     }
                 } else if elapsed == nil {
-                    statusPill("NO START TIME — FF ONLY", bg: .rhBlue, fg: .white)
+                    statusPill("NO START TIME — FF ONLY", bg: .white.opacity(0.2), fg: .white)
                 } else {
-                    statusPill("PROVISIONAL TIME", bg: .rhGreen, fg: .black)
+                    statusPill("PROVISIONAL TIME", bg: .rhGreen, fg: .white)
                     Text("Result is provisional pending confirmation")
                         .font(.caption)
-                        .foregroundColor(.rhFG2)
+                        .foregroundColor(.white.opacity(0.65))
                 }
 
                 // Dismiss hint
                 Text("Tap anywhere to dismiss")
                     .font(.caption2)
-                    .foregroundColor(.rhFG2.opacity(0.4))
+                    .foregroundColor(.white.opacity(0.4))
                     .padding(.top, 10)
             }
             .padding(30)

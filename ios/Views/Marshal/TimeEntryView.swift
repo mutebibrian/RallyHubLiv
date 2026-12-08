@@ -20,13 +20,8 @@ struct TimeEntryView: View {
 }
 
 // ─────────────────────────────────────────────────────────────
-// MARK: - START MARSHAL VIEW
-// Shows all registered cars. Marshal taps ▶ START when the
-// car's front wheel crosses the start ramp line.
-// ─────────────────────────────────────────────────────────────
-// ─────────────────────────────────────────────────────────────
 // MARK: - START FOCUS VIEW (full-screen overlay)
-// Appears when the marshal taps a car row. Shows driver/co-driver
+// Appears when the marshal taps a car. Shows driver/co-driver
 // names large, the live clock front-and-center, and a giant START
 // button so the marshal can capture the precise departure instant.
 // ─────────────────────────────────────────────────────────────
@@ -39,96 +34,95 @@ struct StartFocusView: View {
     @State private var clockTimer: Timer? = nil
     @State private var tapped = false
 
-    private var liveClock: String {
-        let cal = Calendar.current
-        let h  = cal.component(.hour,       from: now)
-        let m  = cal.component(.minute,     from: now)
-        let s  = cal.component(.second,     from: now)
-        let ns = cal.component(.nanosecond, from: now)
-        let us = ns / 1_000
-        return String(format: "%02d:%02d:%02d.%06d", h, m, s, us)
+    private var clockMain: String {
+        let c = Calendar.current.dateComponents([.hour, .minute, .second], from: now)
+        return String(format: "%02d:%02d:%02d", c.hour ?? 0, c.minute ?? 0, c.second ?? 0)
+    }
+
+    private var clockFraction: String {
+        let us = Calendar.current.component(.nanosecond, from: now) / 1_000
+        return String(format: ".%06d", us)
     }
 
     var body: some View {
         ZStack {
-            // Dark full-screen backdrop
-            Color.black.ignoresSafeArea()
+            LinearGradient(colors: [.rhBrandDark, .rhNight], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
 
             VStack(spacing: 0) {
 
-                // ── TOP: cancel bar ────────────────────────────
+                // ── TOP: back bar ──────────────────────────────
                 HStack {
                     Button(action: { isPresented = false }) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 15, weight: .semibold))
-                            Text("Back")
-                                .font(.system(size: 15, weight: .semibold))
-                        }
-                        .foregroundColor(.rhGold)
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel("Back")
                     Spacer()
                     Text("START LINE")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.4))
-                        .tracking(2)
+                        .foregroundColor(.white.opacity(0.55))
+                        .tracking(3)
                     Spacer()
-                    // balance the Back button width
-                    Color.clear.frame(width: 60)
+                    Color.clear.frame(width: 44, height: 44)   // balance the back button
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
-
-                Divider().overlay(Color.white.opacity(0.1))
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
 
                 Spacer(minLength: 0)
 
-                // ── CLOCK ─────────────────────────────────────
-                VStack(spacing: 4) {
+                // ── CLOCK: HH:MM:SS fills the width, fraction below ──
+                VStack(spacing: 0) {
                     Text("LIVE CLOCK")
                         .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.rhAmber.opacity(0.7))
+                        .foregroundColor(.white.opacity(0.55))
                         .tracking(3)
+                        .padding(.bottom, 2)
 
-                    Text(liveClock)
-                        .font(.system(size: 42, weight: .bold, design: .monospaced))
-                        .foregroundColor(.rhAmber)
-                        .minimumScaleFactor(0.6)
+                    Text(clockMain)
+                        .font(.system(size: 120, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white)
                         .lineLimit(1)
-                        .padding(.horizontal, 20)
+                        .minimumScaleFactor(0.2)
+                        .padding(.horizontal, 16)
+
+                    Text(clockFraction)
+                        .font(.system(size: 34, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.8))
+                        .lineLimit(1)
                 }
-                .padding(.bottom, 32)
+                .padding(.bottom, 28)
 
                 // ── CAR BADGE ─────────────────────────────────
                 Text("CAR #\(car.carNumber)")
                     .font(.system(size: 20, weight: .heavy, design: .monospaced))
-                    .foregroundColor(.rhGold)
-                    .padding(.horizontal, 20).padding(.vertical, 7)
-                    .background(Color.rhGold.opacity(0.12))
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhGold.opacity(0.4)))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 22).padding(.vertical, 8)
+                    .background(Color.rhRed)
+                    .cornerRadius(12)
 
                 // ── DRIVER NAME (BIG) ─────────────────────────
                 Text(car.driverName ?? "Car \(car.carNumber)")
-                    .font(.system(size: 46, weight: .heavy))
+                    .font(.system(size: 40, weight: .heavy))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                     .minimumScaleFactor(0.5)
                     .padding(.horizontal, 24)
-                    .padding(.top, 14)
+                    .padding(.top, 16)
 
                 // ── CO-DRIVER ─────────────────────────────────
                 if let co = car.coDriverName, !co.isEmpty {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         Text("CO-DRIVER")
                             .font(.system(size: 11, weight: .bold))
-                            .foregroundColor(.white.opacity(0.35))
+                            .foregroundColor(.white.opacity(0.45))
                             .tracking(2)
                         Text(co)
-                            .font(.system(size: 22, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.75))
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.85))
                     }
                     .padding(.top, 8)
                 }
@@ -137,11 +131,13 @@ struct StartFocusView: View {
                 if let cls = car.carClass, !cls.isEmpty {
                     Text(cls)
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.rhFG2)
-                        .padding(.top, 6)
+                        .foregroundColor(.white.opacity(0.8))
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .overlay(Capsule().stroke(Color.white.opacity(0.3)))
+                        .padding(.top, 10)
                 }
 
-                Spacer(minLength: 32)
+                Spacer(minLength: 28)
 
                 // ── START BUTTON ──────────────────────────────
                 Button(action: {
@@ -152,31 +148,32 @@ struct StartFocusView: View {
                         await MainActor.run { isPresented = false }
                     }
                 }) {
-                    HStack(spacing: 14) {
-                        Image(systemName: "flag.checkered")
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.fill")
                             .font(.system(size: 32, weight: .bold))
                         Text("START")
                             .font(.system(size: 38, weight: .heavy))
+                            .tracking(2)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 26)
                     .background(tapped ? Color.rhGreen.opacity(0.5) : Color.rhGreen)
                     .foregroundColor(.white)
-                    .cornerRadius(18)
-                    .shadow(color: Color.rhGreen.opacity(0.5), radius: 20, y: 6)
+                    .cornerRadius(22)
+                    .shadow(color: Color.black.opacity(0.35), radius: 16, y: 6)
                 }
                 .disabled(vm.isBusy || tapped)
-                .padding(.horizontal, 28)
+                .padding(.horizontal, 24)
 
                 // ── INSTRUCTION HINT ──────────────────────────
                 Text("Tap START the instant the car's front wheel crosses the ramp line")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.35))
+                    .foregroundColor(.white.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
                     .padding(.top, 14)
 
-                Spacer(minLength: 32)
+                Spacer(minLength: 24)
             }
         }
         .onAppear {
@@ -191,77 +188,54 @@ struct StartFocusView: View {
     }
 }
 
+// ─────────────────────────────────────────────────────────────
+// MARK: - START MARSHAL VIEW
+// Shows all registered cars. Marshal taps a car to open the
+// full-screen start capture.
+// ─────────────────────────────────────────────────────────────
 struct StartMarshalView: View {
     @ObservedObject var vm: MarshalViewModel
     @State private var pollTimer: Timer? = nil
     @State private var secondsToRefresh: Int = 15
-    @State private var now: Date = Date()
-    @State private var clockTimer: Timer? = nil
     @State private var focusCar: CarEntry? = nil
+    @State private var alreadyStarted: CarEntry? = nil
 
-    private var liveClock: String {
-        let cal = Calendar.current
-        let h  = cal.component(.hour,        from: now)
-        let m  = cal.component(.minute,      from: now)
-        let s  = cal.component(.second,      from: now)
-        let ns = cal.component(.nanosecond,  from: now)
-        let ms = ns / 1_000  // microseconds
-        return String(format: "%02d:%02d:%02d.%06d", h, m, s, ms)
-    }
+    private var startedCount: Int { vm.allCars.filter { $0.hasStarted }.count }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
 
-                // Live clock
-                Text(liveClock)
-                    .font(.system(size: 28, weight: .bold, design: .monospaced))
-                    .foregroundColor(.rhAmber)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-                    .background(Color.rhAmber.opacity(0.08))
-                    .cornerRadius(8)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhAmber.opacity(0.25)))
-
-                // Role banner
-                HStack(spacing: 8) {
-                    Image(systemName: "flag.fill")
-                        .foregroundColor(.rhGreen)
-                    Text("START MARSHAL")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.rhGreen)
-                        .tracking(1)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("Tap a car to open the full-screen start capture")
-                            .font(.system(size: 11))
-                            .foregroundColor(.rhFG2)
-                        Text("Auto-refresh in \(secondsToRefresh)s")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.rhFG2.opacity(0.6))
+                ClockPanel(vm: vm) {
+                    if !vm.allCars.isEmpty {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text("\(startedCount) / \(vm.allCars.count)")
+                                .font(.system(size: 22, weight: .heavy))
+                                .foregroundColor(.white)
+                            Text("STARTED")
+                                .font(.system(size: 11, weight: .bold))
+                                .tracking(1.2)
+                                .foregroundColor(.white.opacity(0.65))
+                        }
                     }
-                    .multilineTextAlignment(.trailing)
                 }
-                .padding(12)
-                .background(Color.rhGreen.opacity(0.1))
-                .cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhGreen.opacity(0.3)))
-
-                // Section picker
-                sectionPicker
 
                 // Result banner
                 if !vm.resultMessage.isEmpty {
-                    resultBanner
+                    ResultBanner(message: vm.resultMessage, isError: vm.resultIsError)
                 }
 
-                // Car list
-                if vm.selectedSection != nil {
-                    startCarListCard
+                // Car grid
+                if vm.selectedSection == nil {
+                    EmptyStateView(icon: "flag.fill", title: "No section selected",
+                                   message: "Choose a section above to see the start list.")
+                        .rhCard()
+                } else {
+                    startCarGrid
                 }
 
                 // Recent times
-                recentTimesCard
+                RecentTimesCard(vm: vm)
             }
             .padding(14)
         }
@@ -272,17 +246,15 @@ struct StartMarshalView: View {
                 set: { if !$0 { focusCar = nil } }
             ))
         }
-        .onAppear {
-            startStartPolling()
-            clockTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
-                now = Date()
-            }
+        .alert(item: $alreadyStarted) { car in
+            Alert(
+                title: Text("Car #\(car.carNumber) already started"),
+                message: Text("\(car.driverName ?? "This car") started at \(car.startTimeShort)."),
+                dismissButton: .default(Text("OK"))
+            )
         }
-        .onDisappear {
-            stopStartPolling()
-            clockTimer?.invalidate()
-            clockTimer = nil
-        }
+        .onAppear { startStartPolling() }
+        .onDisappear { stopStartPolling() }
         .onChange(of: vm.selectedSection?.id) { _ in
             Task {
                 await vm.loadAllCars()
@@ -310,104 +282,88 @@ struct StartMarshalView: View {
     private func stopStartPolling() { pollTimer?.invalidate(); pollTimer = nil }
     private func resetStartCountdown() { secondsToRefresh = 15 }
 
-    // MARK: Car list for start marshal
+    // MARK: Car grid for start marshal
     @ViewBuilder
-    private var startCarListCard: some View {
+    private var startCarGrid: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("ALL CARS — TAP TO OPEN START SCREEN").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                Spacer()
-                refreshButton { Task { await vm.loadAllCars() } }
+                SectionLabel(text: "Tap a car to open the start screen")
+                Text("↻ \(secondsToRefresh)s")
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundColor(.rhFG3)
+                RefreshButton { Task { await vm.loadAllCars() }; resetStartCountdown() }
             }
 
             if vm.allCars.isEmpty {
-                emptyState(icon: "car.2.fill", text: "No registered cars found.\nAdd drivers in the admin panel.")
+                EmptyStateView(icon: "car.2.fill", title: "No cars loaded",
+                               message: "No registered cars found. Add drivers in the admin panel.")
+                    .rhCard()
             } else {
-                VStack(spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 10)], spacing: 10) {
                     ForEach(vm.allCars) { car in
-                        startCarRow(car)
+                        StartCarTile(car: car)
+                            .onTapGesture {
+                                if car.hasStarted { alreadyStarted = car } else { focusCar = car }
+                            }
                     }
                 }
             }
         }
-        .rhCard()
+    }
+}
+
+/// Square grid tile for one car on the start list.
+struct StartCarTile: View {
+    let car: CarEntry
+
+    private var lastName: String {
+        (car.driverName ?? "").split(separator: " ").last.map(String.init) ?? ""
     }
 
-    @ViewBuilder
-    private func startCarRow(_ car: CarEntry) -> some View {
-        HStack(spacing: 10) {
-            // Car badge
-            Text("#\(car.carNumber)")
-                .font(.system(size: 17, weight: .heavy, design: .monospaced))
-                .foregroundColor(car.hasStarted ? .rhFG2 : .rhGold)
-                .frame(width: 54, alignment: .leading)
-
-            // Driver info
-            VStack(alignment: .leading, spacing: 2) {
-                Text(car.driverName ?? "Car \(car.carNumber)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(car.hasStarted ? .rhFG2 : .rhFG)
-                    .lineLimit(1)
-                if let co = car.coDriverName, !co.isEmpty {
-                    Text(co)
-                        .font(.system(size: 11))
-                        .foregroundColor(.rhFG2)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Status / action
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(car.carNumber)
+                .font(.system(size: 26, weight: .heavy))
+                .foregroundColor(car.hasStarted ? .rhGreen : .rhFG)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(lastName)
+                .font(.system(size: 11))
+                .foregroundColor(.rhFG2)
+                .lineLimit(1)
             if car.hasStarted {
-                VStack(alignment: .trailing, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundColor(.rhGreen)
-                        Text("STARTED")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.rhGreen)
-                    }
+                HStack(spacing: 2) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
                     Text(car.startTimeShort)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.rhFG2)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 }
+                .foregroundColor(.rhGreen)
+                .padding(.top, 2)
             } else {
-                // Chevron hint — tapping the row opens the focus screen
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.rhGreen)
-                    .padding(.trailing, 4)
+                Text("READY")
+                    .font(.system(size: 10, weight: .heavy))
+                    .tracking(1)
+                    .foregroundColor(.rhBrand)
+                    .padding(.top, 2)
             }
         }
-        .padding(10)
-        .background(car.hasStarted ? Color.rhSurface2.opacity(0.5) : Color.rhSurface2)
-        .cornerRadius(8)
-        .overlay(RoundedRectangle(cornerRadius: 8)
-            .stroke(car.hasStarted ? Color.rhGreen.opacity(0.3) : Color.rhBorder, lineWidth: 1))
-        // Tap → open focus screen (only for cars not yet started)
+        .padding(6)
+        .frame(maxWidth: .infinity)
+        .aspectRatio(1, contentMode: .fit)
+        .background(car.hasStarted ? Color.rhGreenLight : Color.rhSurface)
+        .cornerRadius(14)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(car.hasStarted ? Color.rhGreen.opacity(0.35) : Color.rhBorder, lineWidth: 1)
+        )
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !car.hasStarted else { return }
-            focusCar = car
-        }
-    }
-
-    // shared subviews
-    @ViewBuilder private var sectionPicker: some View {
-        SectionPickerCard(vm: vm)
-    }
-    @ViewBuilder private var resultBanner: some View {
-        ResultBanner(message: vm.resultMessage, isError: vm.resultIsError)
-    }
-    @ViewBuilder private var recentTimesCard: some View {
-        RecentTimesCard(vm: vm)
     }
 }
 
 // ─────────────────────────────────────────────────────────────
 // MARK: - FINISH MARSHAL VIEW
-// Shows cars that have been started. Marshal taps 🏁 FINISH
+// Shows cars that have been started. Marshal taps FINISH
 // when the car crosses the flying finish line.
 // Elapsed time = server finish timestamp − server start timestamp
 // ─────────────────────────────────────────────────────────────
@@ -415,6 +371,9 @@ struct FinishMarshalView: View {
     @ObservedObject var vm: MarshalViewModel
     @State private var pollTimer: Timer? = nil
     @State private var secondsToRefresh: Int = 10
+    @State private var showFinished = false
+    @State private var confirmDNF: CarEntry? = nil
+    @State private var confirmManualDNF = false
 
     // Split startedCars into in-transit and finished
     private var inTransitCars: [CarEntry] { vm.startedCars.filter { !$0.hasFinished } }
@@ -424,32 +383,24 @@ struct FinishMarshalView: View {
         ScrollView {
             VStack(spacing: 14) {
 
-                // Role banner
-                HStack(spacing: 8) {
-                    Image(systemName: "flag.checkered.2.crossed")
-                        .foregroundColor(.rhGold)
-                    Text("FINISH MARSHAL")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(.rhGold)
-                        .tracking(1)
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("Tap FINISH when car crosses the flying finish")
-                            .font(.system(size: 11))
-                            .foregroundColor(.rhFG2)
-                        Text("Auto-refresh in \(secondsToRefresh)s")
-                            .font(.system(size: 10, design: .monospaced))
-                            .foregroundColor(.rhFG2.opacity(0.6))
+                ClockPanel(vm: vm) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .bold))
+                        Text("\(secondsToRefresh)s")
+                            .font(.system(size: 13, weight: .bold, design: .monospaced))
                     }
-                    .multilineTextAlignment(.trailing)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.16))
+                    .clipShape(Capsule())
                 }
-                .padding(12)
-                .background(Color.rhGold.opacity(0.1))
-                .cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhGold.opacity(0.3)))
 
-                // Section picker
-                SectionPickerCard(vm: vm)
+                HStack(spacing: 10) {
+                    StatTile(label: "In transit", value: "\(inTransitCars.count)", color: .rhGreen)
+                    StatTile(label: "Finished", value: "\(finishedCars.count)", color: .rhBrand)
+                }
 
                 // Result banner
                 if !vm.resultMessage.isEmpty {
@@ -457,13 +408,8 @@ struct FinishMarshalView: View {
                 }
 
                 if vm.selectedSection != nil {
-                    // IN TRANSIT — cars started, not yet finished (highlighted)
-                    inTransitCard
-
-                    // FINISHED — cars that have been timed
-                    if !finishedCars.isEmpty {
-                        finishedCarsCard
-                    }
+                    inTransitSection
+                    if !finishedCars.isEmpty { finishedSection }
                 }
 
                 // Manual entry fallback
@@ -483,6 +429,30 @@ struct FinishMarshalView: View {
                 await vm.loadRecentTimes()
             }
             resetCountdown()
+        }
+        .confirmationDialog(
+            "Mark car #\(confirmDNF?.carNumber ?? "") as DNF?",
+            isPresented: Binding(get: { confirmDNF != nil }, set: { if !$0 { confirmDNF = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Confirm DNF", role: .destructive) {
+                if let car = confirmDNF {
+                    Task { await vm.recordDNFForCar(car.carNumber) }
+                    resetCountdown()
+                }
+                confirmDNF = nil
+            }
+            Button("Cancel", role: .cancel) { confirmDNF = nil }
+        } message: {
+            Text("This records the car as Did Not Finish for this stage.")
+        }
+        .confirmationDialog(
+            "Mark car #\(vm.carNumber) as DNF?",
+            isPresented: $confirmManualDNF,
+            titleVisibility: .visible
+        ) {
+            Button("Confirm DNF", role: .destructive) { Task { await vm.recordDNF() } }
+            Button("Cancel", role: .cancel) { }
         }
     }
 
@@ -504,220 +474,125 @@ struct FinishMarshalView: View {
     private func stopPolling() { pollTimer?.invalidate(); pollTimer = nil }
     private func resetCountdown() { secondsToRefresh = 10 }
 
-    // MARK: - IN TRANSIT card
+    // MARK: - IN TRANSIT
     @ViewBuilder
-    private var inTransitCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private var inTransitSection: some View {
+        VStack(spacing: 10) {
             HStack {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.rhGreen)
-                        .frame(width: 8, height: 8)
-                    Text("IN TRANSIT — \(inTransitCars.count) CAR\(inTransitCars.count == 1 ? "" : "S") ON STAGE")
-                        .font(.caption2).foregroundColor(.rhGreen).tracking(1)
-                }
-                Spacer()
-                refreshButton {
+                SectionLabel(text: "In transit — \(inTransitCars.count) on stage", color: .rhGreen)
+                RefreshButton {
                     Task { await vm.loadStartedCars() }
                     resetCountdown()
                 }
             }
 
             if inTransitCars.isEmpty {
-                emptyState(icon: "car.fill",
-                           text: "No cars currently on stage.\nWaiting for start marshal.")
+                EmptyStateView(
+                    icon: "checkmark.circle.fill",
+                    title: vm.startedCars.isEmpty ? "No cars on stage yet" : "All cars finished",
+                    message: vm.startedCars.isEmpty ? "Cars appear here as soon as the start marshal releases them."
+                                                    : "Every started car has a finish time or DNF."
+                )
+                .rhCard()
             } else {
-                VStack(spacing: 6) {
-                    ForEach(inTransitCars) { car in
-                        inTransitRow(car)
-                    }
+                ForEach(inTransitCars) { car in
+                    InTransitCard(
+                        car: car,
+                        busy: vm.isBusy,
+                        onFinish: {
+                            Task { await vm.recordFFForCar(car.carNumber) }
+                            resetCountdown()
+                        },
+                        onDNF: { confirmDNF = car }
+                    )
                 }
             }
         }
-        .padding(12)
-        .background(Color.rhGreen.opacity(0.06))
-        .cornerRadius(10)
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rhGreen.opacity(0.4), lineWidth: 1.5))
     }
 
+    // MARK: - FINISHED (collapsible)
     @ViewBuilder
-    private func inTransitRow(_ car: CarEntry) -> some View {
-        HStack(spacing: 10) {
-            // Pulsing indicator
-            Circle()
-                .fill(Color.rhGreen)
-                .frame(width: 8, height: 8)
-
-            // Car badge
-            Text("#\(car.carNumber)")
-                .font(.system(size: 17, weight: .heavy, design: .monospaced))
-                .foregroundColor(.rhGold)
-                .frame(width: 54, alignment: .leading)
-
-            // Driver + start time
-            VStack(alignment: .leading, spacing: 2) {
-                Text(car.driverName ?? "Car \(car.carNumber)")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.rhFG)
-                    .lineLimit(1)
-                HStack(spacing: 4) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 10))
-                        .foregroundColor(.rhGreen)
-                    Text("Started \(car.startTimeShort)")
-                        .font(.system(size: 11, design: .monospaced))
+    private var finishedSection: some View {
+        VStack(spacing: 8) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { showFinished.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(.rhBrand)
+                    Text("Finished · \(finishedCars.count) car\(finishedCars.count == 1 ? "" : "s")")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.rhFG)
+                    Spacer()
+                    Image(systemName: showFinished ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.rhFG2)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .background(Color.rhSurface)
+                .cornerRadius(14)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(.plain)
 
-            // FINISH / DNF buttons
-            HStack(spacing: 6) {
-                Button(action: {
-                    Task { await vm.recordFFForCar(car.carNumber) }
-                    resetCountdown()
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flag.checkered.2.crossed")
-                            .font(.system(size: 11, weight: .bold))
-                        Text("FINISH")
-                            .font(.system(size: 12, weight: .bold))
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 9)
-                    .background(Color.rhGreen)
-                    .foregroundColor(.white)
-                    .cornerRadius(8)
-                }
-                .disabled(vm.isBusy)
-
-                Button(action: {
-                    Task { await vm.recordDNFForCar(car.carNumber) }
-                    resetCountdown()
-                }) {
-                    Text("DNF")
-                        .font(.system(size: 11, weight: .bold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 9)
-                        .background(Color.rhAmber)
-                        .foregroundColor(.black)
-                        .cornerRadius(8)
-                }
-                .disabled(vm.isBusy)
+            if showFinished {
+                ForEach(finishedCars) { car in finishedRow(car) }
             }
         }
-        .padding(10)
-        .background(Color.rhSurface2)
-        .cornerRadius(8)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhGreen.opacity(0.5), lineWidth: 1))
     }
 
-    // MARK: - FINISHED cars card (collapsed)
     @ViewBuilder
-    private var finishedCarsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("FINISHED — \(finishedCars.count) TIMED")
-                    .font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                Spacer()
-            }
-            VStack(spacing: 6) {
-                ForEach(finishedCars) { car in
-                    finishCarRow(car)
-                }
-            }
-        }
-        .rhCard()
-    }
-
-    // MARK: Car row for already-finished cars
-    @ViewBuilder
-    private var finishCarListCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("CARS ON STAGE").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-                Spacer()
-                refreshButton { Task { await vm.loadStartedCars() } }
-            }
-
-            if vm.startedCars.isEmpty {
-                emptyState(icon: "flag.checkered.2.crossed",
-                           text: "No cars started yet.\nWaiting for start marshal to release cars.")
-            } else {
-                VStack(spacing: 6) {
-                    ForEach(vm.startedCars) { car in
-                        finishCarRow(car)
-                    }
-                }
-            }
-        }
-        .rhCard()
-    }
-
-    // Used only for already-finished cars in the collapsed section
-    @ViewBuilder
-    private func finishCarRow(_ car: CarEntry) -> some View {
+    private func finishedRow(_ car: CarEntry) -> some View {
         HStack(spacing: 10) {
             Text("#\(car.carNumber)")
-                .font(.system(size: 15, weight: .heavy, design: .monospaced))
-                .foregroundColor(.rhFG2)
-                .frame(width: 54, alignment: .leading)
-
+                .font(.system(size: 15, weight: .heavy))
+                .foregroundColor(.rhBrand)
+                .frame(width: 52, alignment: .leading)
             Text(car.driverName ?? "Car \(car.carNumber)")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.rhFG2)
+                .font(.system(size: 14))
+                .foregroundColor(.rhFG)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                if car.isDnf?.value == true {
-                    Text("DNF")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundColor(.rhAmber)
-                } else {
-                    Text(formatElapsed(Double(car.elapsedSeconds ?? "")))
-                        .font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundColor(.rhGold)
-                }
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(.rhGreen)
+            if car.isDnf?.value == true {
+                StatusPill(text: "DNF", color: .rhRed, background: .rhRedLight)
+            } else {
+                Text(formatElapsed(Double(car.elapsedSeconds ?? "")))
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundColor(.rhFG)
+                StatusPill(text: "Timed", color: .rhBrand, background: .rhBrandLight)
             }
         }
-        .padding(10)
-        .background(Color.rhSurface2.opacity(0.5))
-        .cornerRadius(8)
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhBorder.opacity(0.5), lineWidth: 1))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color.rhSurface)
+        .cornerRadius(10)
     }
 
+    // MARK: - Manual entry
     @ViewBuilder
     private var manualEntryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("MANUAL ENTRY").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+            SectionLabel(text: "Manual entry")
             Text("Use only if a car is not listed above.")
-                .font(.system(size: 11)).foregroundColor(.rhFG2)
+                .font(.system(size: 12)).foregroundColor(.rhFG2)
             HStack(spacing: 10) {
                 TextField("CAR #", text: $vm.carNumber)
                     .keyboardType(.numberPad)
-                    .font(.system(size: 24, weight: .bold, design: .monospaced))
+                    .font(.system(size: 22, weight: .bold, design: .monospaced))
                     .multilineTextAlignment(.center)
                     .foregroundColor(.rhFG)
-                    .accentColor(.rhGold)
-                    .autocapitalization(.allCharacters)
+                    .textInputAutocapitalization(.characters)
                     .rhField()
-                    .frame(maxWidth: 100)
+                    .frame(maxWidth: 110)
 
                 Button(action: { Task { await vm.recordFF() }; resetCountdown() }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flag.checkered.2.crossed")
-                        Text("FINISH")
-                    }
+                    Text("FINISH")
                 }
                 .buttonStyle(GreenButton())
                 .disabled(vm.isBusy || vm.carNumber.trimmingCharacters(in: .whitespaces).isEmpty)
 
-                Button("DNF") { Task { await vm.recordDNF() } }
+                Button("DNF") { confirmManualDNF = true }
                     .buttonStyle(RedButton())
+                    .frame(maxWidth: 80)
                     .disabled(vm.isBusy || vm.carNumber.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
@@ -725,32 +600,82 @@ struct FinishMarshalView: View {
     }
 }
 
+/// White card for a car that is on stage, with a green accent stripe and FINISH / DNF buttons.
+struct InTransitCard: View {
+    let car: CarEntry
+    let busy: Bool
+    let onFinish: () -> Void
+    let onDNF: () -> Void
+
+    @State private var pulse = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(Color.rhGreen).frame(width: 5)
+
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(Color.rhGreen)
+                    .frame(width: 10, height: 10)
+                    .scaleEffect(pulse ? 1.25 : 0.8)
+                    .animation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true), value: pulse)
+                    .onAppear { pulse = true }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("#\(car.carNumber)")
+                        .font(.system(size: 20, weight: .heavy))
+                        .foregroundColor(.rhFG)
+                    Text(car.driverName ?? "Car \(car.carNumber)")
+                        .font(.system(size: 13))
+                        .foregroundColor(.rhFG2)
+                        .lineLimit(1)
+                    Text("Started \(car.startTimeShort)")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.rhGreen)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                VStack(spacing: 6) {
+                    Button(action: onFinish) {
+                        Text("FINISH")
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundColor(.white)
+                            .frame(width: 104, height: 42)
+                            .background(Color.rhGreen)
+                            .cornerRadius(10)
+                    }
+                    .disabled(busy)
+
+                    Button(action: onDNF) {
+                        Text("DNF")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.rhRed)
+                            .frame(width: 104, height: 32)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rhRed.opacity(0.6), lineWidth: 1))
+                    }
+                    .disabled(busy)
+                }
+            }
+            .padding(12)
+        }
+        .background(Color.rhSurface)
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.rhBorder, lineWidth: 1))
+    }
+}
+
 // ─────────────────────────────────────────────────────────────
 // MARK: - Shared sub-views
 // ─────────────────────────────────────────────────────────────
 
+/// Section selector inside a card (kept for screens without a clock panel).
 struct SectionPickerCard: View {
     @ObservedObject var vm: MarshalViewModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("SECTION / STAGE").font(.caption2).foregroundColor(.rhFG2).tracking(1)
-            if vm.sections.isEmpty {
-                Text("Loading sections…").font(.caption).foregroundColor(.rhFG2)
-            } else {
-                Picker("Section", selection: $vm.selectedSection) {
-                    Text("— Choose section —").tag(Optional<Section>(nil))
-                    ForEach(vm.sections) { sec in
-                        Text("\(sec.sectionCode) — \(sec.sectionName) (\(sec.distanceKm)km)")
-                            .tag(Optional(sec))
-                    }
-                }
-                .pickerStyle(.menu)
-                .accentColor(.rhGold)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .rhField()
-            }
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: "Section / stage")
+            SectionMenu(vm: vm)
         }
-        .rhCard()
     }
 }
 
@@ -758,16 +683,19 @@ struct ResultBanner: View {
     let message: String
     let isError: Bool
     var body: some View {
-        Text(message)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(isError ? .rhRed : .rhGreen)
-            .multilineTextAlignment(.center)
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .background((isError ? Color.rhRed : Color.rhGreen).opacity(0.12))
-            .cornerRadius(10)
-            .overlay(RoundedRectangle(cornerRadius: 10)
-                .stroke(isError ? Color.rhRed : Color.rhGreen, lineWidth: 1))
+        HStack(spacing: 8) {
+            Image(systemName: isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+            Text(message)
+                .font(.system(size: 14, weight: .semibold))
+                .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .foregroundColor(.white)
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(isError ? Color.rhRed : Color.rhGreen)
+        .cornerRadius(14)
+        .transition(.move(edge: .top).combined(with: .opacity))
     }
 }
 
@@ -775,81 +703,63 @@ struct RecentTimesCard: View {
     @ObservedObject var vm: MarshalViewModel
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("RECENT TIMES").font(.caption2).foregroundColor(.rhFG2).tracking(1)
+            SectionLabel(text: "Recent times")
             if vm.recentTimes.isEmpty {
-                Text("No times recorded yet")
-                    .font(.caption).foregroundColor(.rhFG2)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, 20)
+                EmptyStateView(icon: "stopwatch", title: "No times recorded yet",
+                               message: "Stage times appear here as cars finish.")
             } else {
                 VStack(spacing: 0) {
                     HStack {
                         Text("CAR").frame(width: 50, alignment: .leading)
                         Text("SS").frame(width: 40, alignment: .leading)
                         Text("TIME").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("STATUS").frame(width: 80, alignment: .trailing)
+                        Text("STATUS").frame(width: 70, alignment: .trailing)
                     }
-                    .font(.system(size: 10, weight: .semibold)).foregroundColor(.rhFG2)
-                    .padding(.vertical, 6).padding(.horizontal, 10)
-                    .background(Color.rhSurface2)
+                    .font(.system(size: 11, weight: .bold)).tracking(1).foregroundColor(.rhFG2)
+                    .padding(.vertical, 8).padding(.horizontal, 12)
+                    .background(Color.rhBG)
 
                     ForEach(vm.recentTimes) { t in
                         HStack {
-                            Text("#\(t.carNumber)").fontWeight(.bold).frame(width: 50, alignment: .leading)
-                            Text(t.sectionCode ?? "—").frame(width: 40, alignment: .leading)
+                            Text("#\(t.carNumber)")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundColor(.rhBrand)
+                                .frame(width: 50, alignment: .leading)
+                            Text(t.sectionCode ?? "—")
+                                .font(.system(size: 13))
+                                .foregroundColor(.rhFG2)
+                                .frame(width: 40, alignment: .leading)
                             Text(formatElapsed(Double(t.elapsedSeconds ?? "")))
-                                .font(.system(.body, design: .monospaced)).fontWeight(.semibold)
-                                .foregroundColor(.rhGold).frame(maxWidth: .infinity, alignment: .leading)
-                            statusBadge(t).frame(width: 80, alignment: .trailing)
+                                .font(.system(size: 14, weight: .bold, design: .monospaced))
+                                .foregroundColor(.rhFG)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            timeStatusPill(t).frame(width: 70, alignment: .trailing)
                         }
-                        .font(.system(size: 13))
-                        .padding(.vertical, 8).padding(.horizontal, 10)
-                        .background(t.isJumpStart.value ? Color.rhRed.opacity(0.08) :
-                                    t.isDnf.value ? Color.rhAmber.opacity(0.08) : Color.clear)
-                        Divider().overlay(Color.rhBorder)
+                        .padding(.vertical, 10).padding(.horizontal, 12)
+                        .background(t.isJumpStart.value ? Color.rhRedLight :
+                                    t.isDnf.value ? Color.rhAmberLight : Color.clear)
+                        if t.id != vm.recentTimes.last?.id {
+                            Divider().overlay(Color.rhBorder)
+                        }
                     }
                 }
-                .background(Color.rhSurface).cornerRadius(8)
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rhBorder))
+                .background(Color.rhSurface)
+                .cornerRadius(10)
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rhBorder))
             }
         }
         .rhCard()
     }
-
-    @ViewBuilder
-    private func statusBadge(_ t: FFTime) -> some View {
-        if t.isJumpStart.value {
-            badge("JUMP", bg: .rhRed, fg: .white)
-        } else if t.isDnf.value {
-            badge("DNF", bg: .rhAmber, fg: .black)
-        } else {
-            badge("OK", bg: .rhGreen, fg: .black)
-        }
-    }
-
-    private func badge(_ label: String, bg: Color, fg: Color) -> some View {
-        Text(label).font(.system(size: 10, weight: .bold))
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(bg).foregroundColor(fg).cornerRadius(4)
-    }
 }
 
-// ─────────────────────────────────────────────────────────────
-// MARK: - Helpers
-// ─────────────────────────────────────────────────────────────
-
-private func refreshButton(action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        Image(systemName: "arrow.clockwise").font(.caption).foregroundColor(.rhGold)
+/// OK / DNF / JUMP pill for a recorded time.
+@ViewBuilder
+func timeStatusPill(_ t: FFTime) -> some View {
+    if t.isJumpStart.value {
+        StatusPill(text: "JUMP", color: .white, background: .rhRed)
+    } else if t.isDnf.value {
+        StatusPill(text: "DNF", color: .rhAmber, background: .rhAmberLight)
+    } else {
+        StatusPill(text: "OK", color: .rhGreen, background: .rhGreenLight)
     }
-}
-
-private func emptyState(icon: String, text: String) -> some View {
-    VStack(spacing: 8) {
-        Image(systemName: icon)
-            .font(.system(size: 32)).foregroundColor(.rhFG2.opacity(0.4))
-        Text(text)
-            .font(.caption).foregroundColor(.rhFG2).multilineTextAlignment(.center)
-    }
-    .frame(maxWidth: .infinity).padding(.vertical, 24)
 }

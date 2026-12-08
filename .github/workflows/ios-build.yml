@@ -1,13 +1,18 @@
-name: Build IPA
+name: iOS build
 
 on:
   push:
-    branches: [ main, master ]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
   workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-14          # Xcode 15 available here
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: ios
 
     steps:
       - name: Checkout
@@ -24,6 +29,7 @@ jobs:
 
       - name: Build (no signing)
         run: |
+          set -o pipefail
           xcodebuild \
             -project RallyHubLive.xcodeproj \
             -scheme RallyHubLive \
@@ -34,19 +40,26 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM="" \
-            -derivedDataPath DerivedData \
-            build
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            build 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Report compile errors
+        if: failure()
+        run: |
+          grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -40 | while IFS= read -r line; do
+            echo "::error::${line}"
+          done
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH=$(find DerivedData -name "*.app" | head -1)
+          APP_PATH=$(find "$RUNNER_TEMP/DerivedData" -name "*.app" -path "*iphoneos*" | head -1)
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -r RallyHubLive.ipa Payload/
+          zip -qr RallyHubLive.ipa Payload/
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: RallyHubLive-unsigned
-          path: RallyHubLive.ipa
+          path: ios/RallyHubLive.ipa
           retention-days: 30
