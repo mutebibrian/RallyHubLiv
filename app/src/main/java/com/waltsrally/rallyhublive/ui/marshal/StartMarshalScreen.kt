@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -174,9 +176,8 @@ fun StartFocusOverlay(
             kotlinx.coroutines.delay(10)
         }
     }
-    val liveClock = remember(now) {
-        "%02d:%02d:%02d.%06d".format(now.hour, now.minute, now.second, now.nano / 1_000)
-    }
+    val clockMain = remember(now) { "%02d:%02d:%02d".format(now.hour, now.minute, now.second) }
+    val clockFraction = remember(now) { ".%06d".format(now.nano / 1_000) }
 
     var tapped by remember { mutableStateOf(false) }
     val isBusy by vm.loading.collectAsState()
@@ -237,16 +238,24 @@ fun StartFocusOverlay(
                     letterSpacing = 3.sp
                 )
                 Spacer(Modifier.height(4.dp))
+                // HH:MM:SS as large as the screen width allows, fraction underneath
+                AutoSizeText(
+                    text     = clockMain,
+                    maxSize  = 110.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                )
                 Text(
-                    text       = liveClock,
-                    color      = Color.White,
-                    fontSize   = 36.sp,
+                    text       = clockFraction,
+                    color      = Color.White.copy(alpha = 0.8f),
+                    fontSize   = 34.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
                     maxLines   = 1
                 )
 
-                Spacer(Modifier.height(36.dp))
+                Spacer(Modifier.height(28.dp))
 
                 // ── Car badge ────────────────────────────────────────────────
                 Box(
@@ -361,6 +370,30 @@ fun StartFocusOverlay(
             }
         }
     }
+}
+
+/**
+ * Single-line monospace text that starts at [maxSize] and shrinks until it fits
+ * the available width, so the clock fills the screen on any phone or font.
+ */
+@Composable
+private fun AutoSizeText(text: String, maxSize: TextUnit, modifier: Modifier = Modifier) {
+    var size by remember(maxSize) { mutableStateOf(maxSize) }
+    var ready by remember(maxSize) { mutableStateOf(false) }
+    Text(
+        text       = text,
+        color      = Color.White,
+        fontSize   = size,
+        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.Monospace,
+        textAlign  = TextAlign.Center,
+        maxLines   = 1,
+        softWrap   = false,
+        modifier   = modifier.drawWithContent { if (ready) drawContent() },
+        onTextLayout = { result ->
+            if (result.didOverflowWidth && size.value > 12f) size *= 0.92f else ready = true
+        }
+    )
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
