@@ -7,23 +7,27 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.api.RetrofitClient
 import com.waltsrally.rallyhublive.data.models.StageResult
 import com.waltsrally.rallyhublive.data.models.UserInfo
+import com.waltsrally.rallyhublive.ui.components.*
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.AuthViewModel
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
     var results  by remember { mutableStateOf<List<StageResult>>(emptyList()) }
@@ -49,54 +53,99 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
     LaunchedEffect(Unit) { load() }
 
     Scaffold(
-        containerColor = RallyBlack,
+        containerColor = AppBg,
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("RallyHub Live", color = RallyWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text("Car #${user.car ?: ""} · ${user.name}", color = RallyGold, fontSize = 11.sp)
-                    }
-                },
-                actions = {
+            RallyTopBar(
+                roleLabel = "Driver",
+                userLine  = user.name,
+                onLogout  = { auth.logout() },
+                actions   = {
                     IconButton(onClick = ::load) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = RallyGold)
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = BrandBlue)
                     }
-                    TextButton(onClick = { auth.logout() }) {
-                        Text("Logout", color = RallyRed, fontSize = 13.sp)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = RallyDark)
+                }
             )
         }
     ) { padding ->
-        TabletFrame {
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            when {
-                loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = RallyGold)
-                }
-                error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(error!!, color = RallyGray)
-                        Spacer(Modifier.height(16.dp))
-                        Button(
-                            onClick = ::load,
-                            colors  = ButtonDefaults.buttonColors(containerColor = RallyGold)
-                        ) { Text("Retry", color = RallyBlack) }
+        TabletFrame(Modifier.padding(padding)) {
+            LazyColumn(
+                contentPadding      = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier            = Modifier.fillMaxSize()
+            ) {
+                item { DriverHero(user = user, stagesTimed = results.count { it.isDnf != 1 }) }
+
+                when {
+                    loading -> item {
+                        Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = BrandBlue)
+                        }
                     }
-                }
-                results.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No results yet — finish your first stage!", color = RallyGray, fontSize = 14.sp)
-                }
-                else -> LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    itemsIndexed(results) { idx, result ->
-                        DriverResultCard(pos = idx + 1, result = result)
+                    error != null && results.isEmpty() -> item {
+                        val noResults = error == "No results yet"
+                        EmptyState(
+                            icon    = if (noResults) Icons.Default.Star else Icons.Default.Warning,
+                            title   = if (noResults) "No results yet" else "Couldn't load results",
+                            message = if (noResults) "Your stage times will appear here after your first finish."
+                                      else error,
+                            action  = {
+                                Button(
+                                    onClick = ::load,
+                                    colors  = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+                                ) { Text("Retry", color = Color.White) }
+                            }
+                        )
+                    }
+                    else -> {
+                        item { SectionLabel("Stage results") }
+                        itemsIndexed(results) { idx, result ->
+                            DriverResultCard(pos = idx + 1, result = result)
+                        }
                     }
                 }
             }
         }
-        }   // TabletFrame
+    }
+}
+
+@Composable
+private fun DriverHero(user: UserInfo, stagesTimed: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(BrandGradient)
+            .padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text       = "#${user.car ?: "—"}",
+                color      = BrandBlue,
+                fontSize   = 24.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                user.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            if (!user.co.isNullOrBlank()) {
+                Text("Co-driver: ${user.co}", color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+            }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text("$stagesTimed", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+            Text("STAGES", color = Color.White.copy(alpha = 0.65f), style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 
@@ -106,43 +155,50 @@ fun DriverResultCard(pos: Int, result: StageResult) {
     val elapsed = result.elapsedSeconds?.toDoubleOrNull()?.let { formatElapsedSeconds(it) }
         ?: result.elapsedMs?.let { formatElapsedSeconds(it / 1000.0) }
         ?: "—"
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(RallyCard)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text  = "$pos",
-            color = RallyGold,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            modifier = Modifier.width(32.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            if (!result.sectionCode.isNullOrEmpty()) {
-                Text(result.sectionCode, color = RallyGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    val isDnf = result.isDnf == 1
+
+    RallyCard(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(BrandBlueLight),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$pos", color = BrandBlue, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
             }
-            Text(result.sectionName ?: "Stage", color = RallyWhite, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            if (result.startTime != null && result.startTime.length >= 19) {
-                Text("Start: ${result.startTime.substring(11, 19)}", color = RallyGray, fontSize = 12.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                if (!result.sectionCode.isNullOrEmpty()) {
+                    Text(result.sectionCode, color = BrandBlue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    result.sectionName ?: "Stage", color = Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                clockPart(result.startTime)?.let {
+                    Text("Start $it", color = InkMuted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                }
+                if (result.marshalName != null) {
+                    Text("Marshal: ${result.marshalName}", color = InkSubtle, fontSize = 11.sp)
+                }
             }
-            if (result.marshalName != null) {
-                Text("Marshal: ${result.marshalName}", color = RallyGray, fontSize = 11.sp)
-            }
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text  = elapsed,
-                color = RallyGold,
-                fontWeight = FontWeight.Bold,
-                fontSize = 16.sp,
-                fontFamily = FontFamily.Monospace
-            )
-            if (result.isDnf == 1) {
-                Text("DNF", color = RallyRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text       = elapsed,
+                    color      = Ink,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize   = 18.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+                if (isDnf) {
+                    Spacer(Modifier.height(4.dp))
+                    StatusPill("DNF", BrandRed, BrandRedLight)
+                }
             }
         }
     }

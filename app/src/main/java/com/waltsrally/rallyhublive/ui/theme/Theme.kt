@@ -4,43 +4,77 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-// ── Palette ───────────────────────────────────────────────────────────────────
-// Dark surfaces (kept for explicit containerColor overrides)
-val RallyBlack    = Color(0xFF1A1A1A)
-val RallyDark     = Color(0xFFFFFFFF)   // top bars → white in light theme
-val RallyCard     = Color(0xFFF5F5F5)   // card backgrounds
-val RallyBorder   = Color(0xFFE0E0E0)
-// Brand colours
-val RallyGold     = Color(0xFFD4A017)   // slightly deeper gold for legibility on white
-val RallyGreen    = Color(0xFF2E7D32)
-val RallyRed      = Color(0xFFD32F2F)
-val RallyBlue     = Color(0xFF1565C0)
-val RallyGray     = Color(0xFF757575)
-val RallyWhite    = Color(0xFF212121)   // text on light bg → near-black
-val RallySubtext  = Color(0xFF9E9E9E)
+// ── Brand palette (sampled from the RallyHub logo) ───────────────────────────
+val BrandBlue      = Color(0xFF0045C6)
+val BrandBlueDark  = Color(0xFF002E8A)
+val BrandBlueLight = Color(0xFFE8EFFD)
+val BrandRed       = Color(0xFFE3191F)
+val BrandRedLight  = Color(0xFFFDECEC)
+
+// ── Neutrals ─────────────────────────────────────────────────────────────────
+val Ink        = Color(0xFF111418)   // primary text (logo black)
+val InkMuted   = Color(0xFF5B6472)   // secondary text
+val InkSubtle  = Color(0xFF98A1AE)   // hints, captions
+val AppBg      = Color(0xFFF3F5F9)   // screen background
+val CardBg     = Color.White
+val CardBorder = Color(0xFFE2E6ED)
+val Night      = Color(0xFF0A1022)   // full-screen start overlay
+
+// ── Status ───────────────────────────────────────────────────────────────────
+val Success      = Color(0xFF14833B)
+val SuccessLight = Color(0xFFE6F5EB)
+val Warning      = Color(0xFFD97706)
+val WarningLight = Color(0xFFFEF3E2)
+
+/** Blue gradient used for the clock panels and hero cards. */
+val BrandGradient = Brush.linearGradient(listOf(BrandBlue, BrandBlueDark))
 
 private val LightColorScheme = lightColorScheme(
-    primary          = RallyGold,
-    onPrimary        = Color.White,
-    primaryContainer = Color(0xFFFFF3CD),
-    background       = Color(0xFFF8F8F8),
-    surface          = Color.White,
-    surfaceVariant   = RallyCard,
-    onBackground     = Color(0xFF212121),
-    onSurface        = Color(0xFF212121),
-    onSurfaceVariant = RallyGray,
-    outline          = RallyBorder,
-    error            = RallyRed,
-    secondary        = RallyBlue,
-    tertiary         = RallyGreen
+    primary            = BrandBlue,
+    onPrimary          = Color.White,
+    primaryContainer   = BrandBlueLight,
+    onPrimaryContainer = BrandBlueDark,
+    secondary          = BrandRed,
+    onSecondary        = Color.White,
+    secondaryContainer = BrandRedLight,
+    tertiary           = Success,
+    background         = AppBg,
+    onBackground       = Ink,
+    surface            = CardBg,
+    onSurface          = Ink,
+    surfaceVariant     = AppBg,
+    onSurfaceVariant   = InkMuted,
+    surfaceContainer   = CardBg,
+    surfaceContainerHigh = CardBg,
+    outline            = CardBorder,
+    outlineVariant     = CardBorder,
+    error              = BrandRed
+)
+
+private val RallyTypography = Typography().let { base ->
+    base.copy(
+        titleLarge  = base.titleLarge.copy(fontWeight = FontWeight.ExtraBold, color = Ink),
+        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.Bold),
+        labelSmall  = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    )
+}
+
+private val RallyShapes = Shapes(
+    small  = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large  = RoundedCornerShape(20.dp)
 )
 
 /**
@@ -67,7 +101,8 @@ fun TabletFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) 
 fun RallyHubTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = LightColorScheme,
-        typography  = Typography(),
+        typography  = RallyTypography,
+        shapes      = RallyShapes,
         content     = content
     )
 }

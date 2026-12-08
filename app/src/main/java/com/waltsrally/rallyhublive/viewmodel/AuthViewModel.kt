@@ -37,8 +37,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    /** True once the saved session (if any) has been read, so the splash knows where to go. */
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready
+
     init {
-        viewModelScope.launch { restoreSession() }
+        viewModelScope.launch {
+            try { restoreSession() } finally { _ready.value = true }
+        }
     }
 
     private suspend fun restoreSession() {

@@ -59,4 +59,5 @@ dependencies {
     implementation(libs.gson)
     implementation(libs.kotlinx.coroutines)
     implementation(libs.datastore)
+    implementation(libs.androidx.core.splashscreen)
 }

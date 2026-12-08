@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.models.CarEntry
+import com.waltsrally.rallyhublive.ui.components.SectionPickerDialog
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
 import java.time.LocalDateTime
@@ -51,43 +52,43 @@ fun TimeEntryScreen(vm: MarshalViewModel) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(RallyBlack)
+            .background(AppBg)
     ) {
         // Header
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(RallyDark)
+                .background(CardBg)
                 .padding(16.dp)
         ) {
             Column {
-                Text(clock, color = RallyGold, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                Text(clock, color = BrandBlue, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
-                        .background(RallyCard)
+                        .background(CardBg)
                         .clickable { showSectionPicker = true }
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(selectedSection?.sectionCode ?: "—", color = RallyGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text(selectedSection?.sectionName ?: "Select section", color = RallyWhite, fontSize = 15.sp)
+                        Text(selectedSection?.sectionCode ?: "—", color = BrandBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(selectedSection?.sectionName ?: "Select section", color = Ink, fontSize = 15.sp)
                     }
-                    Text("▼", color = RallyGray, fontSize = 12.sp)
+                    Text("▼", color = InkMuted, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("TAP CAR TO RECORD FINISH TIME", color = RallyGray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+                Text("TAP CAR TO RECORD FINISH TIME", color = InkMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             }
         }
 
         // Grid
         if (loading && cars.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = RallyGold)
+                CircularProgressIndicator(color = BrandBlue)
             }
         } else {
             LazyVerticalGrid(
@@ -118,7 +119,7 @@ fun TimeEntryScreen(vm: MarshalViewModel) {
 fun FinishCarCell(car: CarEntry, isFlashed: Boolean, onTap: () -> Unit) {
     val hasFinished = car.startTime != null  // reuse startTime field — adapt if finish_time field differs
     val bgColor by animateColorAsState(
-        targetValue = if (isFlashed) RallyGold else if (hasFinished) Color(0xFF1A1A3A) else RallyCard,
+        targetValue = if (isFlashed) BrandBlue else if (hasFinished) BrandBlueLight else CardBg,
         animationSpec = tween(300), label = "bg"
     )
     Box(
@@ -126,15 +127,15 @@ fun FinishCarCell(car: CarEntry, isFlashed: Boolean, onTap: () -> Unit) {
             .aspectRatio(1f)
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
-            .border(1.dp, if (hasFinished) RallyBlue else RallyBorder, RoundedCornerShape(10.dp))
+            .border(1.dp, if (hasFinished) BrandBlue else CardBorder, RoundedCornerShape(10.dp))
             .clickable(onClick = onTap),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(car.carNumber, color = RallyWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(car.carNumber, color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(
                 car.driverName.split(" ").lastOrNull() ?: "",
-                color = RallyGray, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center
+                color = InkMuted, fontSize = 10.sp, maxLines = 1, textAlign = TextAlign.Center
             )
         }
     }

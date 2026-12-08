@@ -2,18 +2,22 @@ package com.waltsrally.rallyhublive.ui.marshal
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Place
-import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.models.UserInfo
+import com.waltsrally.rallyhublive.ui.components.RallyTopBar
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.AuthViewModel
 import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
@@ -21,41 +25,89 @@ import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
 private data class NavItem(val label: String, val icon: ImageVector)
 
 private val MARSHAL_TABS = listOf(
-    NavItem("Start",    Icons.Default.Star),
-    NavItem("Finish",   Icons.Default.PlayArrow),
+    NavItem("Start",    Icons.Default.PlayArrow),
+    NavItem("Finish",   Icons.Default.CheckCircle),
     NavItem("Sections", Icons.Default.Place),
-    NavItem("Board",    Icons.Default.Menu),
+    NavItem("Board",    Icons.AutoMirrored.Filled.List),
     NavItem("Admin",    Icons.Default.Settings)
 )
 
 @Composable
 fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
     val vm = remember { MarshalViewModel() }
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+
+    val error by vm.error.collectAsState()
+    val toast by vm.toastMessage.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    var snackIsError by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { vm.init() }
 
+    // Surface API failures (start/finish/DNF/network) so the marshal knows a time didn't save.
+    LaunchedEffect(error) {
+        error?.let {
+            snackIsError = true
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it, withDismissAction = true, duration = SnackbarDuration.Long)
+            vm.clearError()
+        }
+    }
+    LaunchedEffect(toast) {
+        toast?.let {
+            snackIsError = false
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(it, duration = SnackbarDuration.Short)
+            vm.clearToast()
+        }
+    }
+
     Scaffold(
-        containerColor = RallyBlack,
+        containerColor = AppBg,
         topBar = {
-            MarshalTopBar(userName = user.name, onLogout = { auth.logout() })
+            RallyTopBar(
+                roleLabel = "Marshal",
+                userLine  = user.name,
+                onLogout  = { auth.logout() }
+            )
+        },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(
+                    snackbarData       = data,
+                    containerColor     = if (snackIsError) BrandRed else Success,
+                    contentColor       = Color.White,
+                    dismissActionContentColor = Color.White,
+                    shape              = MaterialTheme.shapes.medium
+                )
+            }
         },
         bottomBar = {
-            NavigationBar(containerColor = RallyDark) {
-                MARSHAL_TABS.forEachIndexed { idx, item ->
-                    NavigationBarItem(
-                        selected = selectedTab == idx,
-                        onClick  = { selectedTab = idx },
-                        icon     = { Icon(item.icon, contentDescription = item.label) },
-                        label    = { Text(item.label, fontSize = 10.sp) },
-                        colors   = NavigationBarItemDefaults.colors(
-                            selectedIconColor   = RallyGold,
-                            selectedTextColor   = RallyGold,
-                            unselectedIconColor = RallyGray,
-                            unselectedTextColor = RallyGray,
-                            indicatorColor      = RallyBlack
+            Column {
+                HorizontalDivider(color = CardBorder)
+                NavigationBar(containerColor = CardBg, tonalElevation = 0.dp) {
+                    MARSHAL_TABS.forEachIndexed { idx, item ->
+                        val selected = selectedTab == idx
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick  = { selectedTab = idx },
+                            icon     = { Icon(item.icon, contentDescription = item.label) },
+                            label    = {
+                                Text(
+                                    item.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors   = NavigationBarItemDefaults.colors(
+                                selectedIconColor   = BrandBlue,
+                                selectedTextColor   = BrandBlue,
+                                unselectedIconColor = InkSubtle,
+                                unselectedTextColor = InkSubtle,
+                                indicatorColor      = BrandBlueLight
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -70,23 +122,4 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun MarshalTopBar(userName: String, onLogout: () -> Unit) {
-    TopAppBar(
-        title = {
-            Column {
-                Text("RallyHub Live", color = RallyWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text("Marshal: $userName", color = RallyGold, fontSize = 11.sp)
-            }
-        },
-        actions = {
-            TextButton(onClick = onLogout) {
-                Text("Logout", color = RallyRed, fontSize = 13.sp)
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = RallyDark)
-    )
 }

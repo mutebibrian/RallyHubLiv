@@ -1,13 +1,18 @@
 package com.waltsrally.rallyhublive.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import com.waltsrally.rallyhublive.ui.theme.RallyGold
-import com.waltsrally.rallyhublive.ui.theme.RallyRed
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,32 +25,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.waltsrally.rallyhublive.ui.components.RallyLogo
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.AuthViewModel
 
-private enum class LoginMode { MARSHAL, DRIVER }
-
-// Light theme colors to match iOS
-private val LightBg       = Color(0xFFF2F2F7)
-private val CardBg        = Color.White
-private val LabelGray     = Color(0xFF6C6C70)
-private val FieldBg       = Color(0xFFF2F2F7)
-private val TabSelected   = Color.White
-private val TabUnselected = Color(0xFFE5E5EA)
-private val TextDark      = Color(0xFF1C1C1E)
-private val SubtitleGray  = Color(0xFF8E8E93)
+private enum class LoginMode(val label: String, val apiType: String) {
+    MARSHAL("Marshal", "marshal"),
+    DRIVER("Driver", "driver")
+}
 
 @Composable
 fun LoginScreen(viewModel: AuthViewModel) {
-    var mode     by remember { mutableStateOf(LoginMode.MARSHAL) }
-    var username by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    val loading  by viewModel.loading.collectAsState()
-    val error    by viewModel.error.collectAsState()
-    val focusMgr = LocalFocusManager.current
+    var mode         by remember { mutableStateOf(LoginMode.MARSHAL) }
+    var username     by remember { mutableStateOf("") }
+    var password     by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+    val loading      by viewModel.loading.collectAsState()
+    val error        by viewModel.error.collectAsState()
+    val focusMgr     = LocalFocusManager.current
 
     LaunchedEffect(mode) {
         username = ""
@@ -53,216 +54,211 @@ fun LoginScreen(viewModel: AuthViewModel) {
         viewModel.clearError()
     }
 
-    TabletFrame {
+    val canSubmit = username.isNotBlank() && password.isNotBlank() && !loading
+    fun submit() {
+        focusMgr.clearFocus()
+        if (canSubmit) viewModel.login(username.trim(), password, mode.apiType)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LightBg),
-        contentAlignment = Alignment.TopCenter
+            .background(AppBg)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-        ) {
-            Spacer(Modifier.height(72.dp))
-
-            // ── Flag icon ─────────────────────────────────────────────────
-            Text("🏁", fontSize = 52.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(12.dp))
-
-            // ── RALLYHUB title ────────────────────────────────────────────
-            Text(
-                text          = "RALLYHUB",
-                fontSize      = 32.sp,
-                fontWeight    = FontWeight.ExtraBold,
-                color         = RallyGold,
-                letterSpacing = 3.sp
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text     = "Marshal & Driver Live Portal",
-                fontSize = 14.sp,
-                color    = SubtitleGray
-            )
-
-            Spacer(Modifier.height(32.dp))
-
-            // ── Tab switcher ──────────────────────────────────────────────
-            Row(
+        TabletFrame {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TabUnselected)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(0.dp)
+                    .fillMaxSize()
+                    .systemBarsPadding()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
             ) {
-                LoginMode.entries.forEach { m ->
-                    val selected = mode == m
-                    val label    = if (m == LoginMode.MARSHAL) "🎯  Marshal" else "🏎  Driver"
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .then(
-                                if (selected) Modifier.shadow(2.dp, RoundedCornerShape(10.dp))
-                                else Modifier
-                            )
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) TabSelected else Color.Transparent)
-                            .clickable { mode = m }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text       = label,
-                            color      = if (selected) TextDark else SubtitleGray,
-                            fontSize   = 15.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
-                }
-            }
+                Spacer(Modifier.height(48.dp))
 
-            Spacer(Modifier.height(20.dp))
+                // ── Logo ─────────────────────────────────────────────────────
+                RallyLogo(Modifier.width(250.dp))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "LIVE STAGE TIMING",
+                    color = Ink,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 3.sp
+                )
+                Text("Marshal & Driver Portal", color = InkMuted, fontSize = 13.sp)
 
-            // ── Login card ────────────────────────────────────────────────
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape    = RoundedCornerShape(16.dp),
-                color    = CardBg,
-                shadowElevation = 1.dp
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
+                Spacer(Modifier.height(32.dp))
 
-                    Text(
-                        text       = if (mode == LoginMode.MARSHAL) "Marshal Login" else "Driver Login",
-                        fontSize   = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color      = RallyGold
-                    )
-
-                    Spacer(Modifier.height(16.dp))
-
-                    // USERNAME
-                    Text(
-                        text          = "USERNAME",
-                        fontSize      = 11.sp,
-                        fontWeight    = FontWeight.SemiBold,
-                        color         = LabelGray,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value         = username,
-                        onValueChange = { username = it },
-                        singleLine    = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction    = ImeAction.Next
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor   = RallyGold,
-                            unfocusedBorderColor = Color(0xFFD1D1D6),
-                            focusedTextColor     = TextDark,
-                            unfocusedTextColor   = TextDark,
-                            focusedContainerColor   = FieldBg,
-                            unfocusedContainerColor = FieldBg
-                        ),
-                        shape    = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // PASSWORD
-                    Text(
-                        text          = "PASSWORD",
-                        fontSize      = 11.sp,
-                        fontWeight    = FontWeight.SemiBold,
-                        color         = LabelGray,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedTextField(
-                        value         = password,
-                        onValueChange = { password = it },
-                        singleLine    = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction    = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                focusMgr.clearFocus()
-                                if (username.isNotBlank() && password.isNotBlank() && !loading)
-                                    viewModel.login(username, password, if (mode == LoginMode.MARSHAL) "marshal" else "driver")
-                            }
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor   = RallyGold,
-                            unfocusedBorderColor = Color(0xFFD1D1D6),
-                            focusedTextColor     = TextDark,
-                            unfocusedTextColor   = TextDark,
-                            focusedContainerColor   = FieldBg,
-                            unfocusedContainerColor = FieldBg
-                        ),
-                        shape    = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (error != null) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text     = error!!,
-                            color    = RallyRed,
-                            fontSize = 13.sp
-                        )
-                    }
-
-                    Spacer(Modifier.height(20.dp))
-
-                    // ── Login button ──────────────────────────────────────
-                    Button(
-                        onClick  = { viewModel.login(username, password, if (mode == LoginMode.MARSHAL) "marshal" else "driver") },
-                        enabled  = username.isNotBlank() && password.isNotBlank() && !loading,
-                        colors   = ButtonDefaults.buttonColors(
-                            containerColor         = RallyGold,
-                            disabledContainerColor = RallyGold.copy(alpha = 0.4f)
-                        ),
-                        shape    = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                    ) {
-                        if (loading) {
-                            CircularProgressIndicator(
-                                color       = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier    = Modifier.size(20.dp)
-                            )
-                        } else {
+                // ── Role switcher ────────────────────────────────────────────
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFFE4E8EF))
+                        .padding(4.dp)
+                ) {
+                    LoginMode.entries.forEach { m ->
+                        val selected = mode == m
+                        val bg by animateColorAsState(if (selected) CardBg else Color.Transparent, label = "tabBg")
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (selected) Modifier.shadow(2.dp, RoundedCornerShape(11.dp)) else Modifier)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(bg)
+                                .clickable { mode = m }
+                                .padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text       = if (mode == LoginMode.MARSHAL) "Login as Marshal" else "Login as Driver",
-                                color      = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize   = 16.sp
+                                text       = m.label,
+                                color      = if (selected) BrandBlue else InkMuted,
+                                fontSize   = 15.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
                     }
-
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text      = "Default admin: admin / Rally2026!",
-                        color     = SubtitleGray,
-                        fontSize  = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier  = Modifier.fillMaxWidth()
-                    )
                 }
+
+                Spacer(Modifier.height(16.dp))
+
+                // ── Login card ───────────────────────────────────────────────
+                Surface(
+                    modifier        = Modifier.fillMaxWidth(),
+                    shape           = RoundedCornerShape(20.dp),
+                    color           = CardBg,
+                    shadowElevation = 2.dp
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text       = "${mode.label} sign in",
+                            fontSize   = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color      = Ink
+                        )
+                        Text(
+                            text     = if (mode == LoginMode.MARSHAL) "Record start and finish times for your stage."
+                                       else "Follow your stage times live.",
+                            fontSize = 13.sp,
+                            color    = InkMuted
+                        )
+
+                        Spacer(Modifier.height(18.dp))
+
+                        OutlinedTextField(
+                            value         = username,
+                            onValueChange = { username = it },
+                            label         = { Text("Username") },
+                            leadingIcon   = { Icon(Icons.Default.Person, contentDescription = null) },
+                            singleLine    = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction    = ImeAction.Next
+                            ),
+                            colors   = loginFieldColors(),
+                            shape    = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value         = password,
+                            onValueChange = { password = it },
+                            label         = { Text("Password") },
+                            leadingIcon   = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            trailingIcon  = {
+                                TextButton(onClick = { showPassword = !showPassword }) {
+                                    Text(if (showPassword) "Hide" else "Show", color = BrandBlue, fontSize = 13.sp)
+                                }
+                            },
+                            singleLine    = true,
+                            visualTransformation = if (showPassword) VisualTransformation.None
+                                                   else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction    = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            colors   = loginFieldColors(),
+                            shape    = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (error != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(BrandRedLight)
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = BrandRed, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(error!!, color = BrandRed, fontSize = 13.sp)
+                            }
+                        }
+
+                        Spacer(Modifier.height(20.dp))
+
+                        Button(
+                            onClick  = { submit() },
+                            enabled  = canSubmit,
+                            colors   = ButtonDefaults.buttonColors(
+                                containerColor         = BrandBlue,
+                                disabledContainerColor = BrandBlue.copy(alpha = 0.35f),
+                                disabledContentColor   = Color.White
+                            ),
+                            shape    = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                        ) {
+                            if (loading) {
+                                CircularProgressIndicator(
+                                    color       = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier    = Modifier.size(22.dp)
+                                )
+                            } else {
+                                Text(
+                                    text       = "Sign in as ${mode.label}",
+                                    color      = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize   = 16.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text      = "Trouble signing in? Contact the event's timing control.",
+                    color     = InkSubtle,
+                    fontSize  = 12.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
 }
-}
+
+@Composable
+private fun loginFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor      = BrandBlue,
+    unfocusedBorderColor    = CardBorder,
+    focusedLabelColor       = BrandBlue,
+    focusedLeadingIconColor = BrandBlue,
+    unfocusedLeadingIconColor = InkSubtle,
+    focusedTextColor        = Ink,
+    unfocusedTextColor      = Ink,
+    cursorColor             = BrandBlue,
+    focusedContainerColor   = CardBg,
+    unfocusedContainerColor = CardBg
+)

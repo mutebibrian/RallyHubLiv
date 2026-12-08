@@ -4,8 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,11 +16,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.models.StageResult
+import com.waltsrally.rallyhublive.ui.components.*
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
+
+private val Gold   = Color(0xFFE0A800)
+private val Silver = Color(0xFF9AA3AE)
+private val Bronze = Color(0xFFB8733A)
 
 @Composable
 fun BoardScreen(vm: MarshalViewModel) {
@@ -31,110 +38,126 @@ fun BoardScreen(vm: MarshalViewModel) {
     LaunchedEffect(selected) { vm.loadResults() }
 
     TabletFrame {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(RallyBlack)
-    ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(RallyDark)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text("Results Board", color = RallyWhite, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(selected?.sectionName ?: "—", color = RallyGold, fontSize = 13.sp)
+        Column(modifier = Modifier.fillMaxSize()) {
+            ScreenHeader(
+                title    = "Results board",
+                subtitle = "${results.size} time${if (results.size != 1) "s" else ""} recorded",
+                trailing = {
+                    IconButton(onClick = { vm.loadResults() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = BrandBlue)
+                    }
+                }
+            )
+            Box(Modifier.padding(horizontal = 12.dp)) {
+                SectionSelector(section = selected, onClick = { showSectionPicker = true })
             }
-            IconButton(onClick = { vm.loadResults() }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = RallyGold)
-            }
-        }
+            Spacer(Modifier.height(10.dp))
 
-        // Column headers
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(RallyCard)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            Text("POS", color = RallyGray, fontSize = 11.sp, modifier = Modifier.width(36.dp))
-            Text("CAR", color = RallyGray, fontSize = 11.sp, modifier = Modifier.width(44.dp))
-            Text("DRIVER", color = RallyGray, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text("TIME", color = RallyGray, fontSize = 11.sp, modifier = Modifier.width(70.dp))
-        }
-
-        HorizontalDivider(color = RallyBorder)
-
-        if (results.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No results yet", color = RallyGray)
-            }
-        } else {
-            LazyColumn {
-                itemsIndexed(results) { idx, result ->
-                    ResultRow(pos = idx + 1, result = result)
-                    HorizontalDivider(color = RallyBorder, thickness = 0.5.dp)
+            if (results.isEmpty()) {
+                EmptyState(
+                    icon    = Icons.AutoMirrored.Filled.List,
+                    title   = "No results yet",
+                    message = "Stage times will appear here as cars finish."
+                )
+            } else {
+                RallyCard(
+                    modifier = Modifier
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp)
+                        .fillMaxSize()
+                ) {
+                    // Column headers
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AppBg)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text("POS",    color = InkMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(44.dp))
+                        Text("CAR",    color = InkMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.width(48.dp))
+                        Text("DRIVER", color = InkMuted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.weight(1f))
+                        Text("TIME",   color = InkMuted, style = MaterialTheme.typography.labelSmall)
+                    }
+                    LazyColumn {
+                        itemsIndexed(results) { idx, result ->
+                            if (idx > 0) HorizontalDivider(color = CardBorder, thickness = 0.5.dp)
+                            ResultRow(pos = idx + 1, result = result)
+                        }
+                    }
                 }
             }
         }
     }
 
     if (showSectionPicker) {
-        SectionPickerDialog(sections = sections, onSelect = { vm.selectSection(it); showSectionPicker = false }, onDismiss = { showSectionPicker = false })
+        SectionPickerDialog(
+            sections   = sections,
+            selectedId = selected?.id,
+            onSelect   = { vm.selectSection(it); showSectionPicker = false },
+            onDismiss  = { showSectionPicker = false }
+        )
     }
-}
 }
 
 @Composable
 fun ResultRow(pos: Int, result: StageResult) {
-    val posColor = when (pos) {
-        1    -> Color(0xFFFFD700)
-        2    -> Color(0xFFC0C0C0)
-        3    -> Color(0xFFCD7F32)
-        else -> RallyGray
+    val podium = when (pos) {
+        1    -> Gold
+        2    -> Silver
+        3    -> Bronze
+        else -> null
     }
-    val elapsed = result.elapsedSeconds?.toDoubleOrNull()?.let { formatElapsed(it * 1000.0) }
-        ?: result.elapsedMs?.let { formatElapsed(it) }
-        ?: "—"
+    val isDnf = result.isDnf == 1
+    val elapsed = when {
+        isDnf -> "DNF"
+        else  -> result.elapsedSeconds?.toDoubleOrNull()?.let { formatElapsed(it * 1000.0) }
+            ?: result.elapsedMs?.let { formatElapsed(it) }
+            ?: "—"
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(Modifier.width(44.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(podium ?: AppBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text       = "$pos",
+                    color      = if (podium != null) Color.White else InkMuted,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize   = 13.sp
+                )
+            }
+        }
         Text(
-            text  = "$pos",
-            color = posColor,
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            modifier = Modifier.width(36.dp)
-        )
-        Text(
-            text  = result.carNumber ?: "—",
-            color = RallyWhite,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            modifier = Modifier.width(44.dp)
+            text       = result.carNumber ?: "—",
+            color      = BrandBlue,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize   = 15.sp,
+            modifier   = Modifier.width(48.dp)
         )
         Text(
             text     = result.driverName ?: "",
-            color    = RallyWhite,
-            fontSize = 13.sp,
+            color    = Ink,
+            fontSize = 14.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
-            text  = elapsed,
-            color = RallyGold,
+            text       = elapsed,
+            color      = if (isDnf) BrandRed else Ink,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.width(70.dp)
+            fontSize   = 14.sp,
+            fontFamily = FontFamily.Monospace
         )
     }
 }
