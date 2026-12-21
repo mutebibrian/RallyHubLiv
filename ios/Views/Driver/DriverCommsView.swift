@@ -67,24 +67,14 @@ struct DriverCommsView: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 header
-                if geo.size.width > geo.size.height {
-                    // Landscape: one row of four tall buttons
-                    HStack(spacing: 10) {
-                        ForEach(ComButton.allCases) { comButton($0) }
-                    }
-                    .padding([.horizontal, .bottom], 10)
-                } else {
-                    // Portrait fallback (e.g. iPad split view): 2×2 grid
-                    VStack(spacing: 10) {
-                        HStack(spacing: 10) { comButton(.overtake); comButton(.sos) }
-                        HStack(spacing: 10) { comButton(.danger);   comButton(.ok) }
-                    }
-                    .padding([.horizontal, .bottom], 10)
+                // 2×2 grid, as on the COM box design (landscape and portrait)
+                VStack(spacing: 10) {
+                    HStack(spacing: 10) { comButton(.overtake); comButton(.sos) }
+                    HStack(spacing: 10) { comButton(.danger);   comButton(.ok) }
                 }
-            }
+                .padding([.horizontal, .bottom], 10)
         }
         .background(Color(hex: "F1F0ED").ignoresSafeArea())
         .alert(item: $confirmAction) { action in
@@ -157,33 +147,38 @@ struct DriverCommsView: View {
         Button { confirmAction = b } label: {
             ZStack {
                 LinearGradient(colors: b.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
-                VStack(spacing: 14) {
-                    ZStack {
-                        Circle()
-                            .fill(Color.black.opacity(0.22))
-                            .frame(width: 84, height: 84)
-                        Circle()
-                            .stroke(Color.white.opacity(0.22), lineWidth: 3)
-                            .frame(width: 84, height: 84)
-                        Image(systemName: b.icon)
-                            .font(.system(size: 34, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                    VStack(spacing: 6) {
-                        Text(b.title)
-                            .font(.system(size: 22, weight: .heavy))
-                            .tracking(1)
-                            .foregroundColor(.white)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Text(b.subtitle)
-                            .font(.system(size: 12, weight: .semibold))
-                            .tracking(0.5)
-                            .foregroundColor(.white.opacity(0.85))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
+                GeometryReader { g in
+                    let tall = g.size.height >= 200
+                    let disc = tall ? 84 : min(84, max(48, g.size.height * 0.55))
+                    let layout = tall
+                        ? AnyLayout(VStackLayout(spacing: 14))
+                        : AnyLayout(HStackLayout(spacing: 18))
+                    layout {
+                        ZStack {
+                            Circle().fill(Color.black.opacity(0.22))
+                            Circle().stroke(Color.white.opacity(0.22), lineWidth: 3)
+                            Image(systemName: b.icon)
+                                .font(.system(size: disc * 0.4, weight: .bold))
+                                .foregroundColor(.white)
+                        }
+                        .frame(width: disc, height: disc)
+                        VStack(alignment: tall ? .center : .leading, spacing: 6) {
+                            Text(b.title)
+                                .font(.system(size: 22, weight: .heavy))
+                                .tracking(1)
+                                .foregroundColor(.white)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Text(b.subtitle)
+                                .font(.system(size: 12, weight: .semibold))
+                                .tracking(0.5)
+                                .foregroundColor(.white.opacity(0.85))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
                     }
                     .padding(.horizontal, 6)
+                    .frame(width: g.size.width, height: g.size.height)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
