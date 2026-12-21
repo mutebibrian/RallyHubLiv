@@ -16,12 +16,18 @@ if ! command -v xcodegen &>/dev/null; then
   brew install xcodegen
 fi
 
+# Remove the previous build first so its files don't end up in the Xcode project
+rm -rf "$BUILD_DIR"
+mkdir -p "$BUILD_DIR"
+
 echo "==> Generating Xcode project..."
 xcodegen generate
 
 echo "==> Building app (no code signing)..."
-rm -rf "$BUILD_DIR"
+set +e
 xcodebuild \
+  -project "$APP.xcodeproj" \
+  -destination "generic/platform=iOS" \
   -scheme "$SCHEME" \
   -configuration Release \
   -sdk iphoneos \
@@ -30,8 +36,18 @@ xcodebuild \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGNING_ALLOWED=NO \
   DEVELOPMENT_TEAM="" \
-  build \
-  | xcpretty --simple 2>/dev/null || true
+  build > "$BUILD_DIR/build.log" 2>&1
+BUILD_STATUS=$?
+set -e
+
+if [ $BUILD_STATUS -ne 0 ]; then
+  echo ""
+  echo "ERROR: build failed. Compiler errors:"
+  grep -E "error:" "$BUILD_DIR/build.log" | sort -u | head -30
+  echo ""
+  echo "Full log: $BUILD_DIR/build.log"
+  exit 1
+fi
 
 # Find the built .app
 APP_PATH=$(find "$BUILD_DIR/DerivedData" -name "$APP.app" -path "*/Release-iphoneos/*" | head -1)

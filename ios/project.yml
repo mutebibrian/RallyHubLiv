@@ -20,6 +20,12 @@ targets:
         excludes:
           - "**/*.md"
           - "project.yml"
+          - "build_ipa.sh"
+          - "build/**"
+          - "DerivedData/**"
+          - "Payload/**"
+          - "*.ipa"
+          - "*.xcodeproj/**"
     info:
       path: Info.plist
       properties:
