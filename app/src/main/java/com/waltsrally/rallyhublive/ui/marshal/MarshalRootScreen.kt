@@ -115,7 +115,7 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
         Box(modifier = Modifier.padding(padding)) {
             when (selectedTab) {
                 0 -> StartMarshalScreen(vm = vm)
-                1 -> FinishMarshalScreen(vm = vm)
+                1 -> FinishMarshalScreen(vm = vm, marshalName = user.name)
                 2 -> SectionsStatusScreen(vm = vm)
                 3 -> BoardScreen(vm = vm)
                 4 -> AdminScreen(vm = vm)

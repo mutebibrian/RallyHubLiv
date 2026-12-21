@@ -219,6 +219,17 @@ class MarshalViewModel : ViewModel() {
         }
     }
 
+    /** Fetches this section's recorded times (finish timestamp, jump-start flag) for printing. */
+    suspend fun fetchSectionResults(): List<StageResult> {
+        val sid = _selectedSection.value?.id ?: return emptyList()
+        return try {
+            val resp = RetrofitClient.api.getResults(sectionId = sid)
+            (resp.times ?: resp.results).orEmpty().also { _results.value = it }
+        } catch (e: Exception) {
+            _results.value
+        }
+    }
+
     fun loadBoard() {
         // get_board endpoint not implemented on server — use recent_times as board data
         loadResults()

@@ -51,10 +51,16 @@ data class CarEntry(
     @SerializedName("co_driver_name") val coDriverName: String = "",
     @SerializedName("car_class") val carClass: String = "",
     @SerializedName("start_time") val startTime: String? = null,  // null = not yet started
-    @SerializedName("ff_id") val ffId: String? = null             // null = not yet finished
+    @SerializedName("ff_id") val ffId: String? = null,            // null = not yet finished
+    @SerializedName("elapsed_seconds") val elapsedSeconds: String? = null,
+    @SerializedName("is_dnf") val isDnfRaw: String? = null
 ) {
     val hasFinished: Boolean get() = ffId != null
+    val isDnf: Boolean get() = isDnfRaw.isTruthy()
 }
+
+/** Server flags arrive as 0/1, "0"/"1" or true/false. */
+fun String?.isTruthy(): Boolean = this == "1" || this.equals("true", ignoreCase = true)
 
 data class CarsResponse(
     val ok: Boolean? = null,
@@ -117,6 +123,9 @@ data class StageResult(
     @SerializedName("elapsed_ms") val elapsedMs: Double? = null,
     @SerializedName("ff_time") val ffTime: String? = null,
     @SerializedName("is_dnf") val isDnf: Int? = null,
+    @SerializedName("is_jump_start") val isJumpStart: String? = null,
+    @SerializedName("co_driver_name") val coDriverName: String? = null,
+    @SerializedName("distance_km") val distanceKm: String? = null,
     @SerializedName("marshal_name") val marshalName: String? = null,
     val status: String? = null
 )

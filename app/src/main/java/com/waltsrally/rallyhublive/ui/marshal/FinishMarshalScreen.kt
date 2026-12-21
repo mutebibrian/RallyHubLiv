@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -29,11 +31,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.models.CarEntry
 import com.waltsrally.rallyhublive.ui.components.*
+import com.waltsrally.rallyhublive.ui.print.PrintIcon
+import com.waltsrally.rallyhublive.ui.print.ResultPrinter
+import kotlinx.coroutines.launch
 import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
 
 @Composable
-fun FinishMarshalScreen(vm: MarshalViewModel) {
+fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     val sections        by vm.sections.collectAsState()
     val selectedSection by vm.selectedSection.collectAsState()
     val startedCars     by vm.startedCars.collectAsState()
@@ -45,8 +50,28 @@ fun FinishMarshalScreen(vm: MarshalViewModel) {
     val finishedCars  = startedCars.filter { it.hasFinished }
 
     var showSectionPicker by remember { mutableStateOf(false) }
-    var finishedExpanded  by remember { mutableStateOf(false) }
+    var finishedExpanded  by remember { mutableStateOf(true) }
     var confirmDNF        by remember { mutableStateOf<String?>(null) }
+    // Car this marshal just finished — offered for printing once the server confirms it
+    var justFinished      by remember { mutableStateOf<String?>(null) }
+
+    val context = LocalContext.current
+    val scope   = rememberCoroutineScope()
+
+    fun printCar(car: CarEntry) {
+        scope.launch {
+            val results = vm.fetchSectionResults()
+            ResultPrinter.printSlip(context, ResultPrinter.slipFor(car, selectedSection, results, marshalName))
+        }
+    }
+
+    fun printAll() {
+        scope.launch {
+            val results = vm.fetchSectionResults()
+            val slips = finishedCars.map { ResultPrinter.slipFor(it, selectedSection, results, marshalName) }
+            ResultPrinter.printSectionSheet(context, selectedSection, slips, marshalName)
+        }
+    }
 
     val clock = rememberClock()
 
@@ -93,6 +118,17 @@ fun FinishMarshalScreen(vm: MarshalViewModel) {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier            = Modifier.fillMaxSize()
                 ) {
+                    // ── READY TO PRINT (car just finished) ─────────────────────
+                    finishedCars.firstOrNull { it.carNumber == justFinished }?.let { car ->
+                        item(key = "ready_${car.carNumber}") {
+                            ReadyToPrintCard(
+                                car       = car,
+                                onPrint   = { printCar(car); justFinished = null },
+                                onDismiss = { justFinished = null }
+                            )
+                        }
+                    }
+
                     // ── IN TRANSIT ─────────────────────────────────────────────
                     if (inTransitCars.isEmpty()) {
                         item {
@@ -111,7 +147,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel) {
                             InTransitCard(
                                 car       = car,
                                 isFlashed = flashedCar == car.carNumber,
-                                onFinish  = { vm.recordFinishTime(car.carNumber) },
+                                onFinish  = { vm.recordFinishTime(car.carNumber); justFinished = car.carNumber },
                                 onDNF     = { confirmDNF = car.carNumber }
                             )
                         }
@@ -139,6 +175,14 @@ fun FinishMarshalScreen(vm: MarshalViewModel) {
                                     fontWeight = FontWeight.SemiBold,
                                     modifier   = Modifier.weight(1f)
                                 )
+                                TextButton(
+                                    onClick        = { printAll() },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+                                ) {
+                                    Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Print all", color = BrandBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
                                 Icon(
                                     imageVector = if (finishedExpanded) Icons.Default.KeyboardArrowUp
                                                   else Icons.Default.KeyboardArrowDown,
@@ -150,7 +194,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel) {
 
                         if (finishedExpanded) {
                             items(finishedCars, key = { "fin_${it.carNumber}" }) { car ->
-                                FinishedCarRow(car = car)
+                                FinishedCarRow(car = car, onPrint = { printCar(car) })
                             }
                         }
                     }
@@ -324,16 +368,61 @@ fun InTransitCard(
     }
 }
 
+// ── Ready-to-print card ───────────────────────────────────────────────────────
+
+@Composable
+private fun ReadyToPrintCard(car: CarEntry, onPrint: () -> Unit, onDismiss: () -> Unit) {
+    RallyCard(
+        modifier = Modifier.fillMaxWidth(),
+        color    = BrandBlueLight,
+        border   = BorderStroke(1.dp, BrandBlue.copy(alpha = 0.4f))
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text       = "Car #${car.carNumber} finished",
+                    color      = Ink,
+                    fontSize   = 16.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = if (car.isDnf) "DNF · time card ready to print"
+                           else "${car.elapsedSeconds?.toDoubleOrNull()?.let { ResultPrinter.formatElapsed(it) } ?: "Time recorded"} · time card ready",
+                    color      = InkMuted,
+                    fontSize   = 13.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Button(
+                onClick        = onPrint,
+                colors         = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                shape          = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                Icon(PrintIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("PRINT", color = Color.White, fontWeight = FontWeight.ExtraBold)
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = InkMuted)
+            }
+        }
+    }
+}
+
 // ── Finished car row ──────────────────────────────────────────────────────────
 
 @Composable
-fun FinishedCarRow(car: CarEntry) {
+fun FinishedCarRow(car: CarEntry, onPrint: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .background(CardBg)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -351,6 +440,24 @@ fun FinishedCarRow(car: CarEntry) {
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
-        StatusPill("Timed", BrandBlue, BrandBlueLight)
+        if (car.isDnf) {
+            StatusPill("DNF", BrandRed, BrandRedLight)
+        } else {
+            val t = car.elapsedSeconds?.toDoubleOrNull()
+            if (t != null) {
+                Text(
+                    text       = ResultPrinter.formatElapsed(t),
+                    color      = Ink,
+                    fontSize   = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            } else {
+                StatusPill("Timed", BrandBlue, BrandBlueLight)
+            }
+        }
+        IconButton(onClick = onPrint) {
+            Icon(PrintIcon, contentDescription = "Print time card for car ${car.carNumber}", tint = BrandBlue)
+        }
     }
 }
