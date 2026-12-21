@@ -104,7 +104,12 @@ fun ComBoxScreen(vm: DriverComViewModel) {
     val location  by vm.location.collectAsState()
     val stageMode by vm.stageMode.collectAsState()
     val lastSent  by vm.lastSent.collectAsState()
-    var confirm   by remember { mutableStateOf<ComButton?>(null) }
+    val haptic    = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // Sends straight away, no confirmation dialog
+    val sendNow: (ComButton) -> Unit = { b ->
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        vm.send(b.kind)
+    }
     var hasPermission by remember { mutableStateOf(vm.hasLocationPermission()) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -195,31 +200,12 @@ fun ComBoxScreen(vm: DriverComViewModel) {
             Column(pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(ComButton.OVERTAKE to ComButton.SOS, ComButton.DANGER to ComButton.OK).forEach { (a, b) ->
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ComBigButton(a, Modifier.weight(1f).fillMaxHeight()) { confirm = a }
-                        ComBigButton(b, Modifier.weight(1f).fillMaxHeight()) { confirm = b }
+                        ComBigButton(a, Modifier.weight(1f).fillMaxHeight()) { sendNow(a) }
+                        ComBigButton(b, Modifier.weight(1f).fillMaxHeight()) { sendNow(b) }
                     }
                 }
             }
         }
-    }
-
-    confirm?.let { b ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            containerColor   = CardBg,
-            tonalElevation   = 0.dp,
-            title = { Text(b.title, fontWeight = FontWeight.ExtraBold) },
-            text  = { Text(b.confirm, color = InkMuted) },
-            confirmButton = {
-                Button(
-                    onClick = { vm.send(b.kind); confirm = null },
-                    colors  = ButtonDefaults.buttonColors(containerColor = b.dark)
-                ) { Text("SEND", color = Color.White, fontWeight = FontWeight.ExtraBold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirm = null }) { Text("Cancel", color = InkMuted) }
-            }
-        )
     }
 }
 
