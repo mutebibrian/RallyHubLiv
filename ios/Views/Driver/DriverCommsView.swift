@@ -8,7 +8,6 @@ import CoreLocation
 struct DriverCommsView: View {
     @ObservedObject var vm: DriverViewModel
     @ObservedObject var gps: LocationService
-    @State private var confirmAction: ComButton? = nil
     @State private var sending = false
 
     enum ComButton: Int, Identifiable, CaseIterable {
@@ -77,20 +76,6 @@ struct DriverCommsView: View {
                 .padding([.horizontal, .bottom], 10)
         }
         .background(Color(hex: "F1F0ED").ignoresSafeArea())
-        .alert(item: $confirmAction) { action in
-            Alert(
-                title: Text(action.title),
-                message: Text(action.confirmText),
-                primaryButton: .destructive(Text("SEND")) {
-                    Task {
-                        sending = true
-                        await vm.sendSignal(action.kind)
-                        sending = false
-                    }
-                },
-                secondaryButton: .cancel()
-            )
-        }
         // The COM box always runs in landscape; the rest of the app goes back to normal.
         .onAppear { OrientationLock.landscape() }
         .onDisappear { OrientationLock.unlock() }
@@ -144,7 +129,15 @@ struct DriverCommsView: View {
     // MARK: Button
 
     private func comButton(_ b: ComButton) -> some View {
-        Button { confirmAction = b } label: {
+        Button {
+            // Sends straight away, no confirmation dialog
+            UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
+            Task {
+                sending = true
+                await vm.sendSignal(b.kind)
+                sending = false
+            }
+        } label: {
             ZStack {
                 LinearGradient(colors: b.gradient, startPoint: .topLeading, endPoint: .bottomTrailing)
                 GeometryReader { g in
