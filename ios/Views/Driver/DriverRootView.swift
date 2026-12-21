@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 struct DriverRootView: View {
     let user: UserInfo
@@ -30,7 +31,7 @@ struct DriverRootView: View {
                             Label("Results", systemImage: "timer")
                         }
 
-                    DriverCommsView(vm: vm)
+                    DriverCommsView(vm: vm, gps: LocationService.shared)
                         .tag(2)
                         .tabItem {
                             Label("COM Box", systemImage: "antenna.radiowaves.left.and.right")
@@ -46,13 +47,41 @@ struct DriverRootView: View {
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
+
+            // Our car stopped on stage: countdown before warning the cars behind
+            if let left = vm.stopCountdown {
+                StopCountdownOverlay(
+                    secondsLeft: left,
+                    onOK: { vm.cancelStopCountdown() },
+                    onSendNow: { vm.sendStoppedNow() }
+                )
+                .zIndex(20)
+            }
+
+            // Warning from another car or race control (shown on every tab)
+            if let alert = vm.incomingAlert {
+                IncomingAlertOverlay(alert: alert, title: vm.alertTitle(alert)) {
+                    vm.acknowledgeAlert()
+                }
+                .transition(.opacity)
+                .zIndex(30)
+            }
         }
+        .animation(.easeInOut(duration: 0.2), value: vm.incomingAlert)
         .onAppear {
             vm.configure(user: user)
             vm.startPolling()
+            AlarmPlayer.shared.requestNotificationPermission()
+            let model = vm
+            LocationService.shared.onUpdate = { [weak model] loc in model?.handleLocation(loc) }
+            LocationService.shared.start()
         }
         .onDisappear {
             vm.stopPolling()
+            vm.stageMode = false
+            AlarmPlayer.shared.stop()
+            LocationService.shared.onUpdate = nil
+            LocationService.shared.stop()
         }
     }
 

@@ -47,6 +47,15 @@
 	<array>
 		<string>armv7</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>RallyHub uses your position to warn you about stopped or crashed cars ahead of you on the stage, and to tell race control where you are when you send a COM signal.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Keep location on during stages so RallyHub can warn you of cars stopped ahead and alert the cars behind you if you stop, even with the screen off.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>audio</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

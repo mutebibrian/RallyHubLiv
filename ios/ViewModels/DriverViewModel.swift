@@ -1,5 +1,16 @@
 import Foundation
 import SwiftUI
+import CoreLocation
+
+/// A COM signal from another car (or urgent message from control) shown full-screen.
+struct IncomingAlert: Identifiable, Equatable {
+    let id: Int
+    let kind: ComSignal.Kind?        // nil = message from race control
+    let car: String?
+    let distanceMeters: Double?
+    let text: String
+    var isHazard: Bool { kind?.isHazard ?? true }
+}
 
 @MainActor
 final class DriverViewModel: ObservableObject {
@@ -11,6 +22,19 @@ final class DriverViewModel: ObservableObject {
     // Flash overlay
     @Published var flashResult: FFTime?      = nil
     @Published var showFlash   = false
+
+    // COM box / safety
+    @Published var incomingAlert: IncomingAlert? = nil
+    @Published var stageMode = false { didSet { if !stageMode { resetStopDetection() } } }
+    /// Seconds left before an automatic CAR STOPPED alert is sent (nil = no countdown).
+    @Published var stopCountdown: Int? = nil
+    @Published var lastSent = ""
+
+    private var commsPrimed = false
+    private var wasMovingFast = false
+    private var stillSince: Date? = nil
+    private var stoppedSent = false
+    private var countdownTask: Task<Void, Never>?
 
     private var lastResultId = 0
     private var lastCommId   = 0
@@ -48,8 +72,12 @@ final class DriverViewModel: ObservableObject {
         do {
             let r = try await APIService.shared.comms(since: lastCommId, car: car)
             let new = r.comms ?? []
+            // The first load is history: remember where it ends but don't alarm for it.
+            let fresh = commsPrimed ? new.filter { $0.id > lastCommId } : []
             for c in new where c.id > lastCommId { lastCommId = c.id }
+            commsPrimed = true
             if !new.isEmpty { comms = new }
+            for c in fresh.sorted(by: { $0.id < $1.id }) { handleIncoming(c) }
         } catch {}
     }
 
@@ -67,6 +95,7 @@ final class DriverViewModel: ObservableObject {
 
     // MARK: - Flash
     private func triggerFlash(_ result: FFTime) {
+        stageMode = false   // stage finished: stop stopped-car detection
         flashResult = result
         withAnimation(.easeInOut(duration: 0.4)) { showFlash = true }
         Task {
@@ -97,5 +126,168 @@ final class DriverViewModel: ObservableObject {
     func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
+    }
+
+    // MARK: - COM box: sending
+
+    var myCar: String? { user?.car }
+
+    /// Sends a COM signal with this car's number and GPS position to control and all drivers.
+    @discardableResult
+    func sendSignal(_ kind: ComSignal.Kind) async -> Bool {
+        let signal = ComSignal(kind: kind, car: user?.car,
+                               coordinate: LocationService.shared.location?.coordinate)
+        do {
+            let r = try await APIService.shared.sendComm(message: signal.messageText, target: "all",
+                                                         targetCar: nil, priority: kind.priority)
+            let ok = r.ok != false && r.error == nil
+            lastSent = ok ? "\(kind.headline) sent" : "Not sent: \(r.error ?? "server error")"
+            return ok
+        } catch {
+            lastSent = "Not sent: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    // MARK: - COM box: receiving
+
+    /// Alert distance for signals from other cars.
+    static let alertRadius: Double = 500
+
+    private func handleIncoming(_ c: Comm) {
+        if let sig = ComSignal.parse(c.message) {
+            if let car = sig.car, car == user?.car { return }   // our own signal
+
+            var distance: Double? = nil
+            var relevant = true
+            if let me = LocationService.shared.location, let pos = sig.coordinate {
+                let d = me.distance(from: CLLocation(latitude: pos.latitude, longitude: pos.longitude))
+                distance = d
+                let ahead = isAhead(of: me, target: pos)
+                switch sig.kind {
+                case .sos, .danger, .stopped: relevant = d <= Self.alertRadius && ahead   // hazard in front of us
+                case .overtake:               relevant = d <= Self.alertRadius && !ahead  // car behind wants to pass
+                case .ok:                     relevant = d <= Self.alertRadius || incomingAlert?.car == sig.car
+                }
+            }
+            guard relevant else { return }
+            present(IncomingAlert(id: c.id, kind: sig.kind, car: sig.car, distanceMeters: distance, text: c.message))
+        } else if c.priority == "urgent" {
+            present(IncomingAlert(id: c.id, kind: nil, car: nil, distanceMeters: nil, text: c.message))
+        }
+    }
+
+    /// True when `target` is roughly in front of us (within ±90° of our direction of travel).
+    /// Without a heading (stationary) we can't tell, so treat it as ahead.
+    private func isAhead(of me: CLLocation, target: CLLocationCoordinate2D) -> Bool {
+        guard me.course >= 0, me.speed > 2 else { return true }
+        return headingDifference(me.course, bearingDegrees(from: me.coordinate, to: target)) <= 90
+    }
+
+    private func present(_ alert: IncomingAlert) {
+        if alert.kind == .ok {
+            // All clear from the car we were warned about: replace the warning and stop the alarm.
+            AlarmPlayer.shared.stop()
+            AlarmPlayer.shared.chirp()
+            incomingAlert = alert
+            return
+        }
+        incomingAlert = alert
+        if alert.isHazard {
+            AlarmPlayer.shared.start(title: alertTitle(alert), body: alert.text)
+        } else {
+            AlarmPlayer.shared.chirp()
+        }
+    }
+
+    func acknowledgeAlert() {
+        AlarmPlayer.shared.stop()
+        incomingAlert = nil
+    }
+
+    func alertTitle(_ a: IncomingAlert) -> String {
+        let car = a.car.map { "CAR #\($0) " } ?? ""
+        switch a.kind {
+        case .sos:      return "\(car)SOS"
+        case .danger:   return "\(car)DANGER AHEAD"
+        case .stopped:  return "\(car)STOPPED AHEAD"
+        case .overtake: return "\(car)WANTS TO OVERTAKE"
+        case .ok:       return "\(car)ALL CLEAR"
+        case nil:       return "RACE CONTROL"
+        }
+    }
+
+    // MARK: - Stopped-car detection (stage mode only)
+
+    /// Fed by LocationService on every GPS fix.
+    func handleLocation(_ l: CLLocation) {
+        guard stageMode, l.speed >= 0 else { return }
+        let kmh = l.speed * 3.6
+
+        if kmh > 25 {
+            wasMovingFast = true
+            stillSince = nil
+            if stopCountdown != nil { cancelStopCountdown() }
+            if stoppedSent {
+                // Moving again after a stop alert: tell the cars behind it's clear.
+                stoppedSent = false
+                Task { await sendSignal(.ok) }
+            }
+            return
+        }
+        guard wasMovingFast, !stoppedSent, stopCountdown == nil else { return }
+        if kmh < 3 {
+            if let since = stillSince {
+                if l.timestamp.timeIntervalSince(since) >= 15 { beginStopCountdown() }
+            } else {
+                stillSince = l.timestamp
+            }
+        } else {
+            stillSince = nil
+        }
+    }
+
+    private func beginStopCountdown() {
+        stopCountdown = 10
+        AlarmPlayer.shared.chirp()
+        countdownTask = Task { [weak self] in
+            while let self, let left = self.stopCountdown, left > 0 {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                self.stopCountdown = left - 1
+                AlarmPlayer.shared.chirp()
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.stopCountdown = nil
+            self.stoppedSent = true
+            await self.sendSignal(.stopped)
+        }
+    }
+
+    /// Driver tapped "I'm OK": no alert. Detection re-arms once the car is moving again.
+    func cancelStopCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        stopCountdown = nil
+        stillSince = nil
+        wasMovingFast = false
+    }
+
+    /// Driver tapped "Send now" during the countdown.
+    func sendStoppedNow() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        stopCountdown = nil
+        stoppedSent = true
+        Task { await sendSignal(.stopped) }
+    }
+
+    private func resetStopDetection() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        stopCountdown = nil
+        stillSince = nil
+        wasMovingFast = false
+        stoppedSent = false
     }
 }

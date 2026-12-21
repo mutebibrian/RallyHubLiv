@@ -40,6 +40,11 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIUserInterfaceStyle: Light
+        NSLocationWhenInUseUsageDescription: "RallyHub uses your position to warn you about stopped or crashed cars ahead of you on the stage, and to tell race control where you are when you send a COM signal."
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Keep location on during stages so RallyHub can warn you of cars stopped ahead and alert the cars behind you if you stop, even with the screen off."
+        UIBackgroundModes:
+          - location
+          - audio
         UILaunchScreen:
           UIImageName: LaunchLogo
           UIColorName: LaunchBackground
