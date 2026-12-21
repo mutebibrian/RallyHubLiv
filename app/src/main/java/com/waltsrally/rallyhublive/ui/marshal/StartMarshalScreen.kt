@@ -76,7 +76,7 @@ fun StartMarshalScreen(vm: MarshalViewModel) {
             )
 
             SectionLabel(
-                "Tap a car to open the start screen",
+                "Tap a car to start it · tap a started car to cancel its start",
                 modifier = Modifier.padding(start = 12.dp, top = 12.dp)
             )
 
@@ -135,25 +135,15 @@ fun StartMarshalScreen(vm: MarshalViewModel) {
         )
     }
 
-    // ── Already-started notice ────────────────────────────────────────────────
+    // ── Already started: cancel the start and give a new start time ──────────
     alreadyStartedCar?.let { car ->
-        AlertDialog(
-            onDismissRequest = { alreadyStartedCar = null },
-            containerColor   = CardBg,
-            icon  = { Icon(Icons.Default.Check, contentDescription = null, tint = Success) },
-            title = { Text("Car #${car.carNumber} already started", fontWeight = FontWeight.Bold) },
-            text  = {
-                Text(
-                    "${car.driverName.ifBlank { "This car" }} started at ${clockPart(car.startTime) ?: "—"}. " +
-                    "Use the Admin tab to correct a start time.",
-                    color = InkMuted
-                )
+        RestartStartDialog(
+            car       = car,
+            onConfirm = { time, reason, notify ->
+                vm.restartCar(car.carNumber, time, reason, notify)
+                alreadyStartedCar = null
             },
-            confirmButton = {
-                TextButton(onClick = { alreadyStartedCar = null }) {
-                    Text("OK", color = BrandBlue, fontWeight = FontWeight.Bold)
-                }
-            }
+            onDismiss = { alreadyStartedCar = null }
         )
     }
 }

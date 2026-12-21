@@ -140,6 +140,44 @@ class MarshalViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Cancels a car's recorded start and gives it a new start time (HH:mm:ss).
+     * Optionally sends the crew a COM message with the new time.
+     */
+    fun restartCar(carNumber: String, newTime: String, reason: String?, notifyDriver: Boolean) {
+        val section = _selectedSection.value ?: return
+        viewModelScope.launch {
+            try {
+                val resp = RetrofitClient.api.setAdminStartTime(
+                    body = SetAdminStartRequest(sectionId = section.id, carNumber = carNumber, startTime = newTime)
+                )
+                if (resp.ok == true) {
+                    var msg = "Start cancelled · car #$carNumber new start $newTime"
+                    if (notifyDriver) {
+                        val why = reason?.let { " ($it)" } ?: ""
+                        val sent = runCatching {
+                            RetrofitClient.api.sendComm(
+                                body = mapOf(
+                                    "message"    to "${section.sectionCode} start cancelled$why. Your NEW start time is $newTime.",
+                                    "target"     to "specific",
+                                    "target_car" to carNumber,
+                                    "priority"   to "urgent"
+                                )
+                            ).ok == true
+                        }.getOrDefault(false)
+                        msg += if (sent) " · driver notified" else " · driver NOT notified"
+                    }
+                    _toastMessage.value = msg
+                    loadAllCars()
+                } else {
+                    _error.value = resp.error ?: "Could not set the new start time"
+                }
+            } catch (e: Exception) {
+                _error.value = e.message
+            }
+        }
+    }
+
     // ── Auto-poll for finish screen ────────────────────────────────────────────
 
     fun startFinishPolling() {

@@ -42,6 +42,14 @@ interface APIService {
         @Body body: SetAdminStartRequest
     ): RecordStartResponse
 
+    // ── COM message (marshal → driver) ──────────────────────────────────────
+    @POST("rally_hub_live.php")
+    @Headers("Content-Type: application/json")
+    suspend fun sendComm(
+        @Query("api") api: String = "send_comm",
+        @Body body: Map<String, String>
+    ): OkResponse
+
     // ── Time entry (finish) ───────────────────────────────────────────────────
     @POST("rally_hub_live.php")
     @Headers("Content-Type: application/json")
