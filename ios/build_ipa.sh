@@ -22,6 +22,8 @@ mkdir -p "$BUILD_DIR"
 
 echo "==> Generating Xcode project..."
 xcodegen generate
+# XcodeGen rewrites Info.plist; put the committed copy back when we finish so `git pull` never complains
+trap 'git checkout -- Info.plist 2>/dev/null || true' EXIT
 
 echo "==> Building app (no code signing)..."
 set +e
