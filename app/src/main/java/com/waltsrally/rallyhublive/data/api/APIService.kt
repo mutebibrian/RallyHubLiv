@@ -50,6 +50,12 @@ interface APIService {
         @Body body: Map<String, String>
     ): OkResponse
 
+    @GET("rally_hub_live.php")
+    suspend fun getComms(
+        @Query("api") api: String = "comms",
+        @Query("since") since: Int
+    ): CommsResponse
+
     // ── Time entry (finish) ───────────────────────────────────────────────────
     @POST("rally_hub_live.php")
     @Headers("Content-Type: application/json")

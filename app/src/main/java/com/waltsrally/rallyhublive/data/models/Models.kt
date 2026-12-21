@@ -138,6 +138,22 @@ data class ResultsResponse(
     val car: String? = null
 )
 
+// ── COM messages ──────────────────────────────────────────────────────────────
+
+data class CommItem(
+    val id: Int,
+    @SerializedName("sender_name") val senderName: String? = null,
+    val message: String = "",
+    val priority: String? = null,
+    @SerializedName("created_at") val createdAt: String? = null
+)
+
+data class CommsResponse(
+    val ok: Boolean? = null,
+    val comms: List<CommItem>? = null,
+    val error: String? = null
+)
+
 // ── Board ─────────────────────────────────────────────────────────────────────
 
 data class BoardEntry(

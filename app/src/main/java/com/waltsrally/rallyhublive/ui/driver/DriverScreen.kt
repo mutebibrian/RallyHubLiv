@@ -6,11 +6,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +40,18 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
     var error    by remember { mutableStateOf<String?>(null) }
     val scope    = rememberCoroutineScope()
 
+    // COM box: signals, alerts from other cars, stopped-car detection
+    val com: DriverComViewModel = viewModel()
+    val incoming      by com.incoming.collectAsState()
+    val stopCountdown by com.stopCountdown.collectAsState()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val landscape = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+
+    DisposableEffect(user.car) {
+        com.start(user.car)
+        onDispose { com.stop() }
+    }
+
     fun load() {
         scope.launch {
             loading = true; error = null
@@ -52,10 +69,28 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
 
     LaunchedEffect(Unit) { load() }
 
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = AppBg,
+        bottomBar = {
+            NavigationBar(containerColor = CardBg) {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon  = { Icon(Icons.AutoMirrored.Filled.List, contentDescription = null) },
+                    label = { Text("Results") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = BrandBlue, selectedTextColor = BrandBlue, indicatorColor = BrandBlueLight)
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon  = { Icon(Icons.Default.Notifications, contentDescription = null) },
+                    label = { Text("COM Box") },
+                    colors = NavigationBarItemDefaults.colors(selectedIconColor = BrandBlue, selectedTextColor = BrandBlue, indicatorColor = BrandBlueLight)
+                )
+            }
+        },
         topBar = {
-            RallyTopBar(
+            // Hidden on the landscape COM box so the buttons get the full height
+            if (!(tab == 1 && landscape)) RallyTopBar(
                 roleLabel = "Driver",
                 userLine  = user.name,
                 onLogout  = { auth.logout() },
@@ -67,6 +102,9 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
             )
         }
     ) { padding ->
+        if (tab == 1) {
+            Box(Modifier.padding(padding)) { ComBoxScreen(com) }
+        } else
         TabletFrame(Modifier.padding(padding)) {
             LazyColumn(
                 contentPadding      = PaddingValues(12.dp),
@@ -105,6 +143,14 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
                 }
             }
         }
+    }
+
+    // Our car stopped on stage: countdown before warning the cars behind
+    stopCountdown?.let { left ->
+        StopCountdownOverlay(left, onOK = { com.cancelStopCountdown() }, onSendNow = { com.sendStoppedNow() })
+    }
+    // Warning from another car or race control (shown on every tab)
+    incoming?.let { a -> IncomingAlertOverlay(a, onAcknowledge = { com.acknowledge() }) }
     }
 }
 
