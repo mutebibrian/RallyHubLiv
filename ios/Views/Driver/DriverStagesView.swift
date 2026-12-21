@@ -447,22 +447,35 @@ struct DriverCommsView: View {
                 .padding(.vertical, 8)
                 .background(Color.rhSurface)
 
-                // 2×2 grid
-                let btnH = max((geo.size.height - 60) / 2, 120)
-                VStack(spacing: 10) {
+                if geo.size.width > geo.size.height {
+                    // Landscape: one row of four tall buttons
                     HStack(spacing: 10) {
-                        comButton(.overtake, height: btnH)
-                        comButton(.sos,      height: btnH)
+                        comButton(.overtake)
+                        comButton(.sos)
+                        comButton(.danger)
+                        comButton(.okQuit)
                     }
-                    HStack(spacing: 10) {
-                        comButton(.danger,   height: btnH)
-                        comButton(.okQuit,   height: btnH)
+                    .padding(10)
+                } else {
+                    // Portrait fallback (e.g. iPad split view): 2×2 grid
+                    VStack(spacing: 10) {
+                        HStack(spacing: 10) {
+                            comButton(.overtake)
+                            comButton(.sos)
+                        }
+                        HStack(spacing: 10) {
+                            comButton(.danger)
+                            comButton(.okQuit)
+                        }
                     }
+                    .padding(10)
                 }
-                .padding(10)
             }
         }
         .background(Color.rhBG.ignoresSafeArea())
+        // The COM panel always runs in landscape; the rest of the app goes back to normal.
+        .onAppear { OrientationLock.landscape() }
+        .onDisappear { OrientationLock.unlock() }
         .alert(item: $confirmAction) { action in
             Alert(
                 title: Text(action.title),
@@ -476,7 +489,7 @@ struct DriverCommsView: View {
     }
 
     @ViewBuilder
-    private func comButton(_ action: ComAction, height: CGFloat) -> some View {
+    private func comButton(_ action: ComAction) -> some View {
         Button { confirmAction = action } label: {
             ZStack {
                 action.color.ignoresSafeArea()
@@ -501,8 +514,7 @@ struct DriverCommsView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .cornerRadius(20)
             .shadow(color: action.color.opacity(0.3), radius: 8, y: 4)
         }

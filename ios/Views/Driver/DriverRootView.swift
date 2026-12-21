@@ -5,14 +5,17 @@ struct DriverRootView: View {
     @ObservedObject var auth: AuthViewModel
     @StateObject private var vm = DriverViewModel()
     @State private var selectedTab = 0
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         ZStack {
             Color.rhBG.ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Nav
-                navBar
+                // Nav — hidden on the landscape COM panel so the buttons get the full height
+                if !(selectedTab == 2 && verticalSizeClass == .compact) {
+                    navBar
+                }
 
                 TabView(selection: $selectedTab) {
                     DriverStagesView(vm: vm)
