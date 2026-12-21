@@ -29,7 +29,7 @@ struct MarshalRootView: View {
                             Label("Start", systemImage: "flag.fill")
                         }
 
-                    FinishMarshalView(vm: vm)
+                    FinishMarshalView(vm: vm, marshalName: user.name)
                         .tag(1)
                         .tabItem {
                             Label("Finish", systemImage: "flag.checkered.2.crossed")

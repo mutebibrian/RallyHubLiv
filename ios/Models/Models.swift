@@ -95,9 +95,17 @@ struct FFTime: Decodable, Identifiable {
     let secStatus: String?
     let distanceKm: String?
     let marshalName: String?
+    let driverName: String?
+    let startTime: String?
+    let finishTime: String?
+    let ffTime: String?
 
     enum CodingKeys: String, CodingKey {
         case id
+        case driverName    = "driver_name"
+        case startTime     = "start_time"
+        case finishTime    = "finish_time"
+        case ffTime        = "ff_time"
         case carNumber     = "car_number"
         case sectionCode   = "section_code"
         case sectionName   = "section_name"

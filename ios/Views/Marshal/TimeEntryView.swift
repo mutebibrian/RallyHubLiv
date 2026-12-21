@@ -369,9 +369,12 @@ struct StartCarTile: View {
 // ─────────────────────────────────────────────────────────────
 struct FinishMarshalView: View {
     @ObservedObject var vm: MarshalViewModel
+    var marshalName: String = ""
     @State private var pollTimer: Timer? = nil
     @State private var secondsToRefresh: Int = 10
-    @State private var showFinished = false
+    @State private var showFinished = true
+    /// Car this marshal just finished — offered for printing once the server confirms it.
+    @State private var justFinished: String? = nil
     @State private var confirmDNF: CarEntry? = nil
     @State private var confirmManualDNF = false
 
@@ -408,6 +411,9 @@ struct FinishMarshalView: View {
                 }
 
                 if vm.selectedSection != nil {
+                    if let car = finishedCars.first(where: { $0.carNumber == justFinished }) {
+                        readyToPrintCard(car)
+                    }
                     inTransitSection
                     if !finishedCars.isEmpty { finishedSection }
                 }
@@ -501,6 +507,7 @@ struct FinishMarshalView: View {
                         busy: vm.isBusy,
                         onFinish: {
                             Task { await vm.recordFFForCar(car.carNumber) }
+                            justFinished = car.carNumber
                             resetCountdown()
                         },
                         onDNF: { confirmDNF = car }
@@ -514,25 +521,30 @@ struct FinishMarshalView: View {
     @ViewBuilder
     private var finishedSection: some View {
         VStack(spacing: 8) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { showFinished.toggle() }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "checkmark.circle.fill").foregroundColor(.rhBrand)
-                    Text("Finished · \(finishedCars.count) car\(finishedCars.count == 1 ? "" : "s")")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.rhFG)
-                    Spacer()
-                    Image(systemName: showFinished ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.rhFG2)
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill").foregroundColor(.rhBrand)
+                Text("Finished · \(finishedCars.count) car\(finishedCars.count == 1 ? "" : "s")")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.rhFG)
+                Spacer()
+                Button(action: printAll) {
+                    Label("Print all", systemImage: "printer.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(.rhBrand)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 14)
-                .background(Color.rhSurface)
-                .cornerRadius(14)
+                .buttonStyle(.borderless)
+                Image(systemName: showFinished ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.rhFG2)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Color.rhSurface)
+            .cornerRadius(14)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeInOut(duration: 0.2)) { showFinished.toggle() }
+            }
 
             if showFinished {
                 ForEach(finishedCars) { car in finishedRow(car) }
@@ -558,13 +570,85 @@ struct FinishMarshalView: View {
                 Text(formatElapsed(Double(car.elapsedSeconds ?? "")))
                     .font(.system(size: 13, weight: .bold, design: .monospaced))
                     .foregroundColor(.rhFG)
-                StatusPill(text: "Timed", color: .rhBrand, background: .rhBrandLight)
             }
+            Button { printCar(car) } label: {
+                Image(systemName: "printer.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.rhBrand)
+                    .frame(width: 36, height: 36)
+                    .background(Color.rhBrandLight)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Print time card for car \(car.carNumber)")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 8)
         .background(Color.rhSurface)
         .cornerRadius(10)
+    }
+
+    // MARK: - Printing
+    private func printCar(_ car: CarEntry) {
+        Task { @MainActor in
+            await vm.loadRecentTimes()
+            let slip = ResultPrinter.slip(for: car, section: vm.selectedSection,
+                                          results: vm.recentTimes, marshalName: marshalName)
+            ResultPrinter.printSlip(slip)
+        }
+    }
+
+    private func printAll() {
+        Task { @MainActor in
+            await vm.loadRecentTimes()
+            let slips = finishedCars.map {
+                ResultPrinter.slip(for: $0, section: vm.selectedSection,
+                                   results: vm.recentTimes, marshalName: marshalName)
+            }
+            ResultPrinter.printSheet(section: vm.selectedSection, slips: slips, marshalName: marshalName)
+        }
+    }
+
+    @ViewBuilder
+    private func readyToPrintCard(_ car: CarEntry) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Car #\(car.carNumber) finished")
+                    .font(.system(size: 16, weight: .heavy))
+                    .foregroundColor(.rhFG)
+                Text(car.isDnf?.value == true ? "DNF · time card ready to print"
+                     : "\(formatElapsed(Double(car.elapsedSeconds ?? ""))) · time card ready")
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundColor(.rhFG2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                printCar(car)
+                justFinished = nil
+            } label: {
+                Label("PRINT", systemImage: "printer.fill")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.rhBrand)
+                    .cornerRadius(10)
+            }
+            Button { justFinished = nil } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.rhFG2)
+                    .frame(width: 32, height: 32)
+            }
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 12)
+        .background(Color.rhBrandLight)
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.rhBrand.opacity(0.4), lineWidth: 1))
     }
 
     // MARK: - Manual entry
