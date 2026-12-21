@@ -132,8 +132,6 @@ fun ComBoxScreen(vm: DriverComViewModel) {
         }
     }
 
-    val landscape = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -192,13 +190,8 @@ fun ComBoxScreen(vm: DriverComViewModel) {
         val pad = Modifier
             .fillMaxSize()
             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
-        if (landscape) {
-            Row(pad, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ComButton.entries.forEach { b ->
-                    ComBigButton(b, Modifier.weight(1f).fillMaxHeight()) { confirm = b }
-                }
-            }
-        } else {
+        // 2×2 grid, as on the COM box design (portrait and landscape)
+        run {
             Column(pad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(ComButton.OVERTAKE to ComButton.SOS, ComButton.DANGER to ComButton.OK).forEach { (a, b) ->
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -233,7 +226,7 @@ fun ComBoxScreen(vm: DriverComViewModel) {
 @Composable
 private fun ComBigButton(b: ComButton, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(18.dp)
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .shadow(8.dp, shape, ambientColor = b.dark, spotColor = b.dark)
             .clip(shape)
@@ -241,19 +234,40 @@ private fun ComBigButton(b: ComButton, modifier: Modifier, onClick: () -> Unit) 
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            IconDisc(kindIcon(b.kind), size = 84)
-            Spacer(Modifier.height(14.dp))
+        val title: @Composable () -> Unit = {
             Text(
                 b.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 1.sp, maxLines = 1
             )
-            Spacer(Modifier.height(6.dp))
+        }
+        val subtitle: @Composable () -> Unit = {
             Text(
                 b.subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold, letterSpacing = 0.5.sp, maxLines = 1,
                 textAlign = TextAlign.Center
             )
+        }
+        if (maxHeight >= 200.dp) {
+            // Tall card (portrait): icon above the text
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconDisc(kindIcon(b.kind), size = 84)
+                Spacer(Modifier.height(14.dp))
+                title()
+                Spacer(Modifier.height(6.dp))
+                subtitle()
+            }
+        } else {
+            // Wide, short card (landscape grid): icon beside the text
+            val disc = (maxHeight.value * 0.55f).toInt().coerceIn(48, 84)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconDisc(kindIcon(b.kind), size = disc)
+                Spacer(Modifier.width(18.dp))
+                Column {
+                    title()
+                    Spacer(Modifier.height(4.dp))
+                    subtitle()
+                }
+            }
         }
     }
 }
