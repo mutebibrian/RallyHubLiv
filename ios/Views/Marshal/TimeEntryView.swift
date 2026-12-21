@@ -246,12 +246,10 @@ struct StartMarshalView: View {
                 set: { if !$0 { focusCar = nil } }
             ))
         }
-        .alert(item: $alreadyStarted) { car in
-            Alert(
-                title: Text("Car #\(car.carNumber) already started"),
-                message: Text("\(car.driverName ?? "This car") started at \(car.startTimeShort)."),
-                dismissButton: .default(Text("OK"))
-            )
+        .sheet(item: $alreadyStarted) { car in
+            RestartStartSheet(car: car) { time, reason, notify in
+                Task { await vm.restartCar(car.carNumber, newTime: time, reason: reason, notifyDriver: notify) }
+            }
         }
         .onAppear { startStartPolling() }
         .onDisappear { stopStartPolling() }
@@ -287,7 +285,7 @@ struct StartMarshalView: View {
     private var startCarGrid: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel(text: "Tap a car to open the start screen")
+                SectionLabel(text: "Tap a car to start · tap a started car to cancel")
                 Text("↻ \(secondsToRefresh)s")
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundColor(.rhFG3)

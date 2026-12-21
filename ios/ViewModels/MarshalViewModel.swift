@@ -171,6 +171,34 @@ final class MarshalViewModel: ObservableObject {
         isBusy = false
     }
 
+    /// Cancels a car's recorded start and gives it a new start time ("HH:mm:ss").
+    /// Optionally sends the crew an urgent COM message with the new time.
+    func restartCar(_ car: String, newTime: String, reason: String?, notifyDriver: Bool) async {
+        guard let section = selectedSection else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let r = try await APIService.shared.setStartTime(sectionId: section.id, car: car, startTime: newTime)
+            if r.ok == false || r.error != nil {
+                setResult("❌ \(r.error ?? "Could not set the new start time")", isError: true)
+                return
+            }
+            var msg = "Start cancelled · car #\(car) new start \(newTime)"
+            if notifyDriver {
+                let why = reason.map { " (\($0))" } ?? ""
+                let resp = try? await APIService.shared.sendComm(
+                    message: "\(section.sectionCode) start cancelled\(why). Your NEW start time is \(newTime).",
+                    target: "specific", targetCar: car, priority: "urgent")
+                let sent = resp != nil && resp?.ok != false && resp?.error == nil
+                msg += sent ? " · driver notified" : " · driver NOT notified"
+            }
+            setResult(msg, isError: false)
+            await loadAllCars()
+        } catch {
+            setResult(error.localizedDescription, isError: true)
+        }
+    }
+
     // MARK: - Section starts (cars with admin-entered departure times)
     func loadSectionStarts() async {
         guard let sid = selectedSection?.id else { sectionStarts = []; return }

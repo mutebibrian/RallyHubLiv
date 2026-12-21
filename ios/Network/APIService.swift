@@ -179,6 +179,11 @@ extension APIService {
     }
 
     // Start marshal records actual departure for a car
+    /// Replaces a car's start time on this section ("HH:mm:ss"), e.g. after a cancelled start.
+    func setStartTime(sectionId: Int, car: String, startTime: String) async throws -> RecordStartResponse {
+        try await post("set_admin_start_time", body: ["section_id": sectionId, "car_number": car, "start_time": startTime])
+    }
+
     func recordActualStart(sectionId: Int, car: String) async throws -> RecordStartResponse {
         try await post("record_start", body: ["section_id": sectionId, "car_number": car])
     }
