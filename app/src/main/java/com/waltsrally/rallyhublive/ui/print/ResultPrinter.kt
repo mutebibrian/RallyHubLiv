@@ -152,6 +152,13 @@ object ResultPrinter {
                   border: 2px solid #111418; padding: 4px; margin-top: 8px; }
         .sign { margin-top: 22px; font-size: 11px; }
         .sign div { border-top: 1px solid #111418; padding-top: 3px; margin-top: 26px; }
+        .copy { text-align: center; font-size: 12px; font-weight: 900; letter-spacing: 2px;
+                background: #111418; color: #fff; padding: 5px; margin-bottom: 10px;
+                -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .copy small { display: block; font-size: 9px; font-weight: 600; letter-spacing: 1px; }
+        .accept { font-size: 11px; font-style: italic; margin-top: 12px; }
+        .page-break { break-before: page; page-break-before: always; }
+        .cut { text-align: center; font-size: 10px; color: #555; letter-spacing: 2px; margin: 18px 0; }
         .foot { text-align: center; font-size: 10px; color: #555; margin-top: 12px; }
         table { width: 100%; border-collapse: collapse; font-size: 12px; }
         th { text-align: left; font-size: 10px; letter-spacing: 1px; border-bottom: 1px solid #111418; padding: 4px 2px; }
@@ -170,11 +177,12 @@ object ResultPrinter {
         val speed = s.avgSpeedKmh?.let { "%.1f km/h".format(Locale.US, it) }
         val dist = s.distanceKm?.let { " · %.2f km".format(Locale.US, it) } ?: ""
 
-        return """
-<!DOCTYPE html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<style>$CSS</style></head><body>
-<div class="card">
+        val printed = printedAt()
+
+        // One copy of the card; the two copies differ only in their banner and signature block.
+        fun card(copyBanner: String, signBlock: String, extraClass: String = "") = """
+<div class="card$extraClass">
+  <div class="copy">$copyBanner</div>
   <img class="logo" src="${logo(context)}" alt="RallyHub">
   <p class="title">STAGE TIME CARD</p>
   <p class="stage"><b>${esc(s.sectionCode)}</b> · ${esc(s.sectionName)}$dist</p>
@@ -197,10 +205,32 @@ object ResultPrinter {
   <div class="status">${esc(status)}</div>
   <hr>
   ${row("Marshal", s.marshalName)}
-  ${row("Printed", printedAt(), mono = true)}
-  <div class="sign"><div>Marshal signature</div><div>Crew signature</div></div>
+  ${row("Printed", printed, mono = true)}
+  $signBlock
   <p class="foot">Results are provisional until confirmed by the Clerk of the Course.<br>RallyHub Live</p>
 </div>
+"""
+
+        // Marshal keeps this one, signed by the crew, and hands it to the Clerk of the Course.
+        val marshalCopy = card(
+            "MARSHAL COPY<small>RETAIN — HAND TO CLERK OF THE COURSE</small>",
+            """<p class="accept">We accept the stage time shown above.</p>
+  <div class="sign"><div>Driver signature</div><div>Co-driver signature</div></div>"""
+        )
+        // Crew keeps this one, signed by the marshal, as proof of their time.
+        val crewCopy = card(
+            "CREW COPY<small>KEEP AS PROOF OF YOUR STAGE TIME</small>",
+            """<div class="sign"><div>Marshal signature</div></div>""",
+            " page-break"
+        )
+
+        return """
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>$CSS</style></head><body>
+$marshalCopy
+<div class="cut">✂ — — — — tear here — — — —</div>
+$crewCopy
 </body></html>
 """
     }
