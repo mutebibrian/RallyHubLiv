@@ -112,12 +112,15 @@ object ThermalPrinter {
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
-            // Small chunks: cheap printers have tiny buffers and no flow control.
-            data.toList().chunked(256).forEach { chunk ->
+            // Small chunks, paced to the printer: these printers have tiny buffers and no flow
+            // control, so data sent faster than it prints is lost or garbled.
+            out.write(data.copyOfRange(0, minOf(2, data.size))); out.flush()   // ESC @ reset
+            delay(120)
+            data.copyOfRange(minOf(2, data.size), data.size).toList().chunked(96).forEach { chunk ->
                 out.write(chunk.toByteArray()); out.flush()
-                delay(chunk.size / 8L + 15)          // ~ time to print 256 bytes of text/raster
+                delay(45)                              // ~2 KB/s: slower than the print head
             }
-            delay(300)
+            delay(800)
         } finally {
             port.tryClose()
         }

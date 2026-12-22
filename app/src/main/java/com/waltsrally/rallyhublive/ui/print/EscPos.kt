@@ -61,19 +61,26 @@ class EscPos(val cols: Int, private val dots: Int) {
             drawBitmap(Bitmap.createScaledBitmap(bmp, w, h, true), 0f, 0f, null)
         }
         val bytesPerRow = w / 8
-        raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, h and 0xFF, h shr 8)
         val row = IntArray(w)
-        for (y in 0 until h) {
-            scaled.getPixels(row, 0, w, 0, y, w, 1)
-            for (bx in 0 until bytesPerRow) {
-                var byte = 0
-                for (bit in 0 until 8) {
-                    val c = row[bx * 8 + bit]
-                    val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-                    if (Color.alpha(c) > 128 && lum < 140) byte = byte or (0x80 shr bit)
+        // Sent in bands of 24 dot rows: small printers have tiny buffers and no flow control,
+        // and one large image overflows them (the text after it comes out garbled).
+        var y0 = 0
+        while (y0 < h) {
+            val band = minOf(24, h - y0)
+            raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, band and 0xFF, band shr 8)
+            for (y in y0 until y0 + band) {
+                scaled.getPixels(row, 0, w, 0, y, w, 1)
+                for (bx in 0 until bytesPerRow) {
+                    var byte = 0
+                    for (bit in 0 until 8) {
+                        val c = row[bx * 8 + bit]
+                        val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+                        if (Color.alpha(c) > 128 && lum < 140) byte = byte or (0x80 shr bit)
+                    }
+                    out.write(byte)
                 }
-                out.write(byte)
             }
+            y0 += band
         }
         scaled.recycle()
     }
