@@ -112,14 +112,36 @@ object ThermalPrinter {
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
-            // Small chunks, paced to the printer: these printers have tiny buffers and no flow
-            // control, so data sent faster than it prints is lost or garbled.
-            out.write(data.copyOfRange(0, minOf(2, data.size))); out.flush()   // ESC @ reset
-            delay(120)
-            data.copyOfRange(minOf(2, data.size), data.size).toList().chunked(96).forEach { chunk ->
-                out.write(chunk.toByteArray()); out.flush()
-                delay(45)                              // ~2 KB/s: slower than the print head
+            // What the AP02 printer needs (seen on paper):
+            //  - a picture (GS v 0) must arrive in one go: sent slowly it comes out cut short
+            //    or distorted, and the bytes after it are eaten as picture data;
+            //  - text must not arrive while a picture is still printing (it gets garbled),
+            //    and is sent in small paced chunks because the printer has no flow control.
+            var i = 0
+            var text = java.io.ByteArrayOutputStream()
+            suspend fun flushText() {
+                text.toByteArray().toList().chunked(96).forEach { c ->
+                    out.write(c.toByteArray()); out.flush(); delay(45)
+                }
+                text = java.io.ByteArrayOutputStream()
             }
+            while (i < data.size) {
+                val isImage = i + 8 <= data.size && data[i] == 0x1D.toByte() &&
+                    data[i + 1] == 0x76.toByte() && data[i + 2] == 0x30.toByte()
+                if (isImage) {
+                    val bytesPerRow = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
+                    val rows        = (data[i + 6].toInt() and 0xFF) or ((data[i + 7].toInt() and 0xFF) shl 8)
+                    val end = minOf(data.size, i + 8 + bytesPerRow * rows)
+                    flushText()
+                    delay(150)
+                    out.write(data, i, end - i); out.flush()            // the whole picture at once
+                    delay(600L + rows * 8L)                             // let it finish printing
+                    i = end
+                } else {
+                    text.write(data[i].toInt()); i++
+                }
+            }
+            flushText()
             delay(800)
         } finally {
             port.tryClose()

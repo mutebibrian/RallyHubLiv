@@ -76,10 +76,6 @@ class EscPos(val cols: Int, private val dots: Int) {
                 out.write(byte)
             }
         }
-        // Then a pause while the printer draws it: the AP02 has no flow control and garbles
-        // text that arrives while it is still printing the picture. NUL bytes are ignored by
-        // ESC/POS printers, and at the paced send rate these take about a second to send.
-        repeat(2000) { out.write(0) }
         scaled.recycle()
     }
 
