@@ -145,6 +145,51 @@ object ThermalPrinter {
     }
 
     /**
+     * Tries every serial port the app may open at the usual speeds, printing one short
+     * labelled line each, so the paper shows which port/speed works. Returns what it tried.
+     */
+    suspend fun scanSerial(onProgress: (String) -> Unit): List<String> = withContext(Dispatchers.IO) {
+        val tried = mutableListOf<String>()
+        for (path in serialPorts()) {
+            if (!canOpen(path)) { tried += "$path: locked"; continue }
+            for (baud in listOf(115200, 9600, 38400, 19200, 57600)) {
+                withContext(Dispatchers.Main) { onProgress("Trying $path @ $baud…") }
+                val bytes = EscPos(32, 384).line("RallyHub test: $path $baud").feed(2).bytes()
+                tried += runCatching { sendSerial(Settings(Mode.SERIAL, path, baud), bytes); "$path @ $baud: sent" }
+                    .getOrElse { "$path @ $baud: ${it.message}" }
+                delay(400)
+            }
+        }
+        tried
+    }
+
+    /** What this terminal offers for printing: serial ports and any maker printer apps/services. */
+    fun deviceReport(context: Context): String {
+        val sb = StringBuilder()
+        sb.append("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE}), Android ${android.os.Build.VERSION.RELEASE}\n")
+        sb.append("\nSerial ports:\n")
+        val ports = serialPorts()
+        if (ports.isEmpty()) sb.append("  none found\n")
+        ports.forEach { sb.append("  $it  ${if (canOpen(it)) "usable" else "LOCKED (no permission)"}\n") }
+        sb.append("\nPrinter apps / services on this terminal:\n")
+        val pm = context.packageManager
+        val hint = Regex("print|recieptservice|receipt|woyou|sunmi|jiuiv5|nyx|ipos|senraise|ciontek|telpo|pos|serial|aidl|sdk",
+                         RegexOption.IGNORE_CASE)
+        val pkgs = runCatching { pm.getInstalledPackages(android.content.pm.PackageManager.GET_SERVICES) }.getOrDefault(emptyList())
+        var any = false
+        pkgs.forEach { pi ->
+            val services = pi.services.orEmpty().map { it.name }.filter { hint.containsMatchIn(it) }
+            if (hint.containsMatchIn(pi.packageName) || services.isNotEmpty()) {
+                any = true
+                sb.append("  ${pi.packageName}\n")
+                services.take(6).forEach { sb.append("     service $it\n") }
+            }
+        }
+        if (!any) sb.append("  none found\n")
+        return sb.toString()
+    }
+
+    /**
      * Prints in the background when a direct printer is set up; returns false when the
      * Android print dialog should be used instead.
      */

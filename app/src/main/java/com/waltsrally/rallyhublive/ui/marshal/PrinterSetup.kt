@@ -125,6 +125,24 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                             Pill(if (b == 9600) "9600" else "${b / 1000}k", s.baud == b) { s = s.copy(baud = b) }
                         }
                     }
+                    OutlinedButton(
+                        onClick = {
+                            busy = true
+                            scope.launch {
+                                val tried = ThermalPrinter.scanSerial { status = it }
+                                status = "Tried:\n" + tried.joinToString("\n") +
+                                    "\n\nIf a test line printed, select that port and speed, then SAVE. " +
+                                    "If all are LOCKED or nothing printed, tap Device check and send me a photo."
+                                busy = false
+                            }
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Find printer (try every port)", color = BrandBlue, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = { status = ThermalPrinter.deviceReport(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Device check", color = BrandBlue, fontWeight = FontWeight.Bold) }
                     Text("AP02 terminals: try ttyMT1 at 115k first, then the other ports and 9600. " +
                          "🔒 = the app isn't allowed to open that port.", color = InkMuted, fontSize = 12.sp)
                 }
@@ -148,7 +166,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                 }
 
                 status?.let {
-                    Text(it, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                          color = if (it.startsWith("Failed")) BrandRed else Ink)
                 }
             }
