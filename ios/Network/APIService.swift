@@ -38,7 +38,33 @@ final class APIService {
         let url = try makeURL(endpoint)
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
-        return try await execute(req)
+        // Lists (stages, cars, times) are kept on the phone: with no signal the last good copy is used.
+        do {
+            let (data, value): (Data, T) = try await executeRaw(req)
+            OfflineStore.shared.cache(data, for: endpoint)
+            return value
+        } catch let error where APIService.isOffline(error) {
+            if let data = OfflineStore.shared.cached(endpoint),
+               let value = try? JSONDecoder().decode(T.self, from: data) {
+                return value
+            }
+            throw error
+        }
+    }
+
+    /// No signal / server unreachable (as opposed to the server refusing a request).
+    static func isOffline(_ error: Error) -> Bool {
+        if let e = error as? URLError {
+            switch e.code {
+            case .notConnectedToInternet, .timedOut, .cannotFindHost, .cannotConnectToHost,
+                 .networkConnectionLost, .dnsLookupFailed, .internationalRoamingOff,
+                 .dataNotAllowed, .callIsActive, .secureConnectionFailed:
+                return true
+            default: return false
+            }
+        }
+        if case APIError.invalidResponse(let code) = error, code >= 500 || code == 0 { return true }
+        return false
     }
 
     func post<T: Decodable>(_ endpoint: String, body: [String: Any]) async throws -> T {
@@ -58,15 +84,29 @@ final class APIService {
     }
 
     private func execute<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (data, response) = try await session.data(for: req)
+        try await executeRaw(req).1
+    }
+
+    private func executeRaw<T: Decodable>(_ req: URLRequest) async throws -> (Data, T) {
+        let sent = Date()
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            if APIService.isOffline(error) { await MainActor.run { Connectivity.shared.online = false } }
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse(0) }
+        TimeSync.shared.onResponse(dateHeader: http.value(forHTTPHeaderField: "Date"), sent: sent, received: Date())
+        let reachable = http.statusCode < 500
+        await MainActor.run { Connectivity.shared.online = reachable }
         if http.statusCode == 401 { throw APIError.unauthorized }
         if http.statusCode >= 400 {
             let msg = String(data: data, encoding: .utf8) ?? "Unknown error"
             throw APIError.invalidResponse(http.statusCode)
         }
         do {
-            return try JSONDecoder().decode(T.self, from: data)
+            return (data, try JSONDecoder().decode(T.self, from: data))
         } catch {
             throw APIError.decodingError(error.localizedDescription)
         }
@@ -116,6 +156,26 @@ extension APIService {
 
     func recordFF(sectionId: Int, car: String, isDnf: Bool = false) async throws -> RecordFFResponse {
         try await post("record_ff", body: ["section_id": sectionId, "car_number": car, "is_dnf": isDnf ? 1 : 0])
+    }
+
+    /// Sends a time captured on the phone (possibly while offline): the tap moment goes along
+    /// as server-local start_time / finish_time and as client_time_ms.
+    func recordCaptured(_ p: PendingTime, delayed: Bool) async throws -> (RecordStartResponse?, RecordFFResponse?) {
+        let at = TimeSync.shared.formatServer(p.capturedAt)
+        var body: [String: Any] = [
+            "section_id": p.sectionId, "car_number": p.car,
+            "client_time_ms": Int64(p.capturedAt.timeIntervalSince1970 * 1000)
+        ]
+        if delayed { body["recorded_offline"] = 1 }
+        switch p.kind {
+        case .start:
+            body["start_time"] = at
+            return (try await post("record_start", body: body), nil)
+        case .finish, .dnf:
+            body["finish_time"] = at
+            body["is_dnf"] = p.kind == .dnf ? 1 : 0
+            return (nil, try await post("record_ff", body: body))
+        }
     }
 
     func recentTimes(sectionId: Int? = nil) async throws -> TimesResponse {

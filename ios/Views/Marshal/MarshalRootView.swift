@@ -14,6 +14,9 @@ struct MarshalRootView: View {
                 // Nav
                 navBar
 
+                // No signal / saved times waiting to sync
+                OfflineBanner(vm: vm)
+
                 // Alert banner
                 if !vm.activeAlerts.isEmpty {
                     AlertBanner(alerts: vm.activeAlerts) { alert in

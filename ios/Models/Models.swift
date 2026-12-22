@@ -261,6 +261,29 @@ struct CarEntry: Decodable, Identifiable {
     let isDnf: IntBool?
 
     var id: String { carNumber }
+    var isOfflineEntry: Bool { ffId == -1 }
+
+    /// Copy with times captured on this phone (not yet on the server) laid on top.
+    func applying(_ pending: [PendingTime]) -> CarEntry {
+        var start = startTime, ff = ffId, elapsed = elapsedSeconds, dnf = isDnf
+        for p in pending.sorted(by: { $0.capturedAt < $1.capturedAt }) {
+            switch p.kind {
+            case .start:
+                if start == nil { start = TimeSync.shared.formatServer(p.capturedAt) }
+            case .finish:
+                if ff == nil {
+                    ff = -1
+                    if let st = TimeSync.shared.parseServer(start) {
+                        elapsed = String(format: "%.2f", p.capturedAt.timeIntervalSince(st))
+                    }
+                }
+            case .dnf:
+                if ff == nil { ff = -1; dnf = IntBool(true) }
+            }
+        }
+        return CarEntry(carNumber: carNumber, driverName: driverName, coDriverName: coDriverName,
+                        carClass: carClass, startTime: start, ffId: ff, elapsedSeconds: elapsed, isDnf: dnf)
+    }
     var hasStarted: Bool { startTime != nil }
     var hasFinished: Bool { ffId != nil }
 
@@ -342,6 +365,7 @@ struct StatusResponse: Decodable {
 /// MySQL tinyint(1) comes as Int; decode as bool-equivalent
 struct IntBool: Decodable {
     let value: Bool
+    init(_ value: Bool) { self.value = value }
     init(from decoder: Decoder) throws {
         let c = try decoder.singleValueContainer()
         if let i = try? c.decode(Int.self) { value = i != 0; return }
