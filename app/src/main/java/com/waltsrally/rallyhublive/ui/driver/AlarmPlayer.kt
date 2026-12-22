@@ -54,7 +54,11 @@ class AlarmPlayer(context: Context) {
         track = t
 
         // Buzz-pause pattern, repeating
-        vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 300), 0))
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 300), 0))
+        } else {
+            @Suppress("DEPRECATION") vibrator?.vibrate(longArrayOf(0, 600, 300), 0)
+        }
     }
 
     fun stop() {
@@ -70,7 +74,11 @@ class AlarmPlayer(context: Context) {
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 250)
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tg.release() }, 400)
         }
-        vibrator?.vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE))
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            vibrator?.vibrate(VibrationEffect.createOneShot(250, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+            @Suppress("DEPRECATION") vibrator?.vibrate(250)
+        }
     }
 
     private companion object {

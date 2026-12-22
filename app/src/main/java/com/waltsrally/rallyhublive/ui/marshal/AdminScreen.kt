@@ -44,6 +44,7 @@ fun AdminScreen(vm: MarshalViewModel) {
             item {
                 ScreenHeader(title = "Admin", subtitle = "Set or override start times")
             }
+            item { PrinterCard() }
             item {
                 SectionSelector(section = selected, onClick = { showSectionPicker = true })
                 Spacer(Modifier.height(4.dp))

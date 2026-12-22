@@ -1,0 +1,162 @@
+package com.waltsrally.rallyhublive.ui.print
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.serialport.SerialPort
+import android.serialport.SerialPortFinder
+import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.UUID
+
+/**
+ * Sends receipts straight to a thermal printer, with no print dialog:
+ *  - SERIAL: the printer built into Android POS terminals (AP02 and similar) is usually
+ *    wired to a serial port such as /dev/ttyMT1 or /dev/ttyS1;
+ *  - BLUETOOTH: a paired ESC/POS printer (some terminals expose their own printer this way);
+ *  - SYSTEM: Android's print dialog (Wi-Fi printers, Save as PDF), the original behaviour.
+ */
+object ThermalPrinter {
+
+    enum class Mode { SYSTEM, SERIAL, BLUETOOTH }
+
+    data class Settings(
+        val mode: Mode = Mode.SYSTEM,
+        val serialPath: String = "/dev/ttyMT1",
+        val baud: Int = 115200,
+        val btAddress: String = "",
+        val btName: String = "",
+        val paper58: Boolean = true
+    ) {
+        val cols get() = if (paper58) 32 else 48
+        val dots get() = if (paper58) 384 else 576
+        val label get() = when (mode) {
+            Mode.SYSTEM    -> "Android print dialog"
+            Mode.SERIAL    -> "Built-in printer $serialPath @ $baud"
+            Mode.BLUETOOTH -> "Bluetooth ${btName.ifBlank { btAddress }}"
+        }
+    }
+
+    private const val PREFS = "rhl_printer"
+    private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+
+    fun settings(context: Context): Settings {
+        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return Settings(
+            mode       = runCatching { Mode.valueOf(p.getString("mode", null) ?: "") }.getOrDefault(Mode.SYSTEM),
+            serialPath = p.getString("serial", null) ?: "/dev/ttyMT1",
+            baud       = p.getInt("baud", 115200),
+            btAddress  = p.getString("bt", null).orEmpty(),
+            btName     = p.getString("btName", null).orEmpty(),
+            paper58    = p.getBoolean("paper58", true)
+        )
+    }
+
+    fun save(context: Context, s: Settings) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("mode", s.mode.name).putString("serial", s.serialPath).putInt("baud", s.baud)
+            .putString("bt", s.btAddress).putString("btName", s.btName).putBoolean("paper58", s.paper58)
+            .apply()
+    }
+
+    /** Serial devices on this terminal that the app can open, most likely printer ports first. */
+    fun serialPorts(): List<String> {
+        val found = runCatching { SerialPortFinder().allDevicesPath.toList() }.getOrDefault(emptyList())
+        val common = listOf("/dev/ttyMT1", "/dev/ttyMT2", "/dev/ttyMT3", "/dev/ttyMT0",
+                            "/dev/ttyS1", "/dev/ttyS2", "/dev/ttyS3", "/dev/ttyS0", "/dev/ttyS4",
+                            "/dev/ttyHSL1", "/dev/ttyUSB0", "/dev/ttyACM0", "/dev/printer")
+        return (common + found).distinct().filter { File(it).exists() }
+    }
+
+    fun canOpen(path: String): Boolean = File(path).let { it.canRead() && it.canWrite() }
+
+    @SuppressLint("MissingPermission")
+    fun pairedBluetooth(): List<Pair<String, String>> = runCatching {
+        BluetoothAdapter.getDefaultAdapter()?.bondedDevices.orEmpty()
+            .map { (it.name ?: it.address) to it.address }
+            .sortedByDescending { (name, _) ->
+                Regex("print|inner|pos|mpt|58|80|thermal", RegexOption.IGNORE_CASE).containsMatchIn(name)
+            }
+    }.getOrDefault(emptyList())
+
+    /** Writes bytes with the given settings; throws with a readable message on failure. */
+    suspend fun send(context: Context, s: Settings, data: ByteArray) = withContext(Dispatchers.IO) {
+        lock.withLock {
+            when (s.mode) {
+                Mode.SERIAL    -> sendSerial(s, data)
+                Mode.BLUETOOTH -> sendBluetooth(s, data)
+                Mode.SYSTEM    -> error("Direct printing is off")
+            }
+        }
+    }
+
+    private suspend fun sendSerial(s: Settings, data: ByteArray) {
+        val f = File(s.serialPath)
+        if (!f.exists()) throw IOException("${s.serialPath} not found on this device")
+        // Never ask for root: a port the app can't open is simply not usable.
+        if (!canOpen(s.serialPath)) throw IOException("No permission to use ${s.serialPath}")
+        val port = SerialPort.newBuilder(f, s.baud).build()
+        try {
+            val out = port.outputStream
+            // Small chunks: cheap printers have tiny buffers and no flow control.
+            data.toList().chunked(256).forEach { chunk ->
+                out.write(chunk.toByteArray()); out.flush()
+                delay(chunk.size / 8L + 15)          // ~ time to print 256 bytes of text/raster
+            }
+            delay(300)
+        } finally {
+            port.tryClose()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun sendBluetooth(s: Settings, data: ByteArray) {
+        val adapter = BluetoothAdapter.getDefaultAdapter() ?: throw IOException("No Bluetooth on this device")
+        if (!adapter.isEnabled) throw IOException("Bluetooth is off")
+        val device = adapter.getRemoteDevice(s.btAddress)
+        adapter.cancelDiscovery()
+        var socket: BluetoothSocket? = null
+        try {
+            socket = runCatching {
+                device.createRfcommSocketToServiceRecord(SPP).also { it.connect() }
+            }.getOrElse {
+                device.createInsecureRfcommSocketToServiceRecord(SPP).also { it.connect() }
+            }
+            val out = socket.outputStream
+            data.toList().chunked(512).forEach { out.write(it.toByteArray()); out.flush(); delay(20) }
+            delay(500)
+        } finally {
+            runCatching { socket?.close() }
+        }
+    }
+
+    /**
+     * Prints in the background when a direct printer is set up; returns false when the
+     * Android print dialog should be used instead.
+     */
+    fun printIfDirect(context: Context, build: (Settings) -> ByteArray): Boolean {
+        val s = settings(context)
+        if (s.mode == Mode.SYSTEM) return false
+        val app = context.applicationContext
+        scope.launch {
+            val msg = runCatching { send(app, s, build(s)) }
+                .fold({ "Printing…" }, { "Printer error: ${it.message ?: it.javaClass.simpleName}. Check Admin › Printer." })
+            Handler(Looper.getMainLooper()).post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
+        }
+        return true
+    }
+}

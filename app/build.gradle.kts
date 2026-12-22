@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.waltsrally.rallyhublive"
-        minSdk = 26
+        minSdk = 23   // Android 6.0: AP02 POS terminals with built-in printer
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
@@ -30,6 +30,8 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // java.time (start-time dialog) on Android 6/7
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions {
         jvmTarget = "11"
@@ -60,4 +62,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines)
     implementation(libs.datastore)
     implementation(libs.androidx.core.splashscreen)
+    // Serial port access for printers built into Android POS terminals (AP02 etc.)
+    implementation("com.licheedev:android-serialport:2.1.5")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 }

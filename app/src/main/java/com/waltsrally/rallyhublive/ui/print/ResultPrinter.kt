@@ -86,10 +86,15 @@ object ResultPrinter {
     private var pendingWebView: WebView? = null
 
     fun printSlip(context: Context, slip: Slip) {
+        // Built-in / Bluetooth receipt printer set up in Admin › Printer: print straight away.
+        if (ThermalPrinter.printIfDirect(context) { ReceiptLayouts.slip(context, slip, it.cols, it.dots) }) return
         printHtml(context, "RallyHub ${slip.sectionCode} car ${slip.carNumber}", slipHtml(context, slip))
     }
 
     fun printSectionSheet(context: Context, section: RhlSection?, slips: List<Slip>, marshalName: String) {
+        if (ThermalPrinter.printIfDirect(context) {
+                ReceiptLayouts.sheet(context, section, slips, marshalName, it.cols, it.dots)
+            }) return
         val code = section?.sectionCode ?: "Stage"
         printHtml(context, "RallyHub $code results", sectionSheetHtml(context, section, slips, marshalName))
     }
@@ -288,7 +293,7 @@ $crewCopy
     }
 
     /** "2026-12-21 10:02:15.123456" → "10:02:15.123" */
-    private fun timePart(ts: String?): String? {
+    internal fun timePart(ts: String?): String? {
         if (ts.isNullOrBlank()) return null
         val t = if (ts.length >= 19 && (ts[10] == ' ' || ts[10] == 'T')) ts.substring(11) else ts
         return t.take(12)
@@ -304,7 +309,7 @@ $crewCopy
                else "%d:%02d.%02d".format(minutes, seconds, hundredths)
     }
 
-    private fun printedAt(): String =
+    internal fun printedAt(): String =
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
     private fun esc(s: String?): String = s.orEmpty()
