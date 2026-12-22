@@ -210,6 +210,35 @@ object ThermalPrinter {
     }
 
     /**
+     * Shares the terminal maker's printer demo app (e.g. com.printer.example) as an .apk file,
+     * so the developer can see how it switches the built-in printer on.
+     * Returns a message when there is nothing to share.
+     */
+    fun shareMakerApp(context: Context): String? {
+        val pm = context.packageManager
+        val pkg = runCatching { pm.getInstalledPackages(0) }.getOrDefault(emptyList())
+            .map { it.packageName }
+            .sortedByDescending { it == "com.printer.example" }
+            .firstOrNull { it == "com.printer.example" ||
+                (Regex("print", RegexOption.IGNORE_CASE).containsMatchIn(it) && !it.startsWith("com.android")) }
+            ?: return "No printer demo app found on this terminal."
+        val info = pm.getApplicationInfo(pkg, 0)
+        val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+        val out = File(dir, "$pkg.apk")
+        File(info.sourceDir).inputStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", out)
+        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "application/octet-stream"
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            putExtra(android.content.Intent.EXTRA_SUBJECT, "$pkg.apk (AP02 printer demo)")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(android.content.Intent.createChooser(send, "Send $pkg.apk")
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        return null
+    }
+
+    /**
      * Prints in the background when a direct printer is set up; returns false when the
      * Android print dialog should be used instead.
      */

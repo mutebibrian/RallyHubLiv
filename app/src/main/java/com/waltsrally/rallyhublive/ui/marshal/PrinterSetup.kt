@@ -150,6 +150,13 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Device check", color = BrandBlue, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        onClick = {
+                            status = runCatching { ThermalPrinter.shareMakerApp(context) }
+                                .getOrElse { "Couldn't share: ${it.message}" }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Send printer demo app to developer", color = BrandBlue, fontWeight = FontWeight.Bold) }
                     Text("AP02 terminals: try ttyMT1 at 115k first, then the other ports and 9600. " +
                          "🔒 = the app isn't allowed to open that port.", color = InkMuted, fontSize = 12.sp)
                 }
