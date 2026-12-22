@@ -62,9 +62,13 @@ class EscPos(val cols: Int, private val dots: Int) {
         }
         val bytesPerRow = w / 8
         val row = IntArray(w)
-        // One block (the AP02 draws split images wrongly).
-        raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, h and 0xFF, h shr 8)
+        // Blocks of up to 96 rows (about 4.6 KB): the sender writes each block in one go
+        // and waits for it to print before the next, so the printer's buffer never overflows.
         for (y in 0 until h) {
+            if (y % 96 == 0) {
+                val band = minOf(96, h - y)
+                raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, band and 0xFF, band shr 8)
+            }
             scaled.getPixels(row, 0, w, 0, y, w, 1)
             for (bx in 0 until bytesPerRow) {
                 var byte = 0
@@ -109,47 +113,14 @@ object ReceiptLayouts {
         bold(true); line(title); bold(false)
     }
 
-    /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */
+    /** Two copies, drawn like the official card: the marshal's (signed by the crew)
+     *  and the crew's (signed by the marshal). */
     fun slip(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int): ByteArray {
-        val p = EscPos(cols, dots)
-        val status = when {
-            s.isDnf       -> "DID NOT FINISH"
-            s.isJumpStart -> "JUMP START - PENALTY MAY APPLY"
-            else          -> "PROVISIONAL TIME"
-        }
-        val time = if (s.isDnf) "DNF" else s.elapsedSeconds?.let { ResultPrinter.formatElapsed(it) } ?: "-"
-        val printed = ResultPrinter.printedAt()
-
-        fun copy(banner: String, sub: String, sign: List<String>, accept: Boolean) {
-            p.center().bold(true).size(2).line(banner).size(1).bold(false).line(sub)
-            p.header(context, "STAGE TIME CARD")
-            p.line(listOfNotNull(s.sectionCode, s.sectionName.ifBlank { null }).joinToString(" "))
-            s.distanceKm?.let { p.line("%.2f km".format(Locale.US, it)) }
-            p.left().rule()
-            p.center().line("CAR").bold(true).size(2).line("#${s.carNumber}").size(1).bold(false)
-            p.left()
-            p.pair("Driver", s.driver)
-            p.pair("Co-driver", s.coDriver)
-            p.pair("Class", s.carClass)
-            p.rule()
-            p.pair("Start", ResultPrinter.timePart(s.startTime))
-            p.pair("Finish", if (s.isDnf) "-" else ResultPrinter.timePart(s.finishTime))
-            p.center().line("STAGE TIME").bold(true).size(2).line(time).size(1).bold(false).left()
-            s.avgSpeedKmh?.let { p.pair("Average speed", "%.1f km/h".format(Locale.US, it)) }
-            p.center().bold(true).line(status).bold(false).left()
-            p.rule()
-            p.pair("Marshal", s.marshalName)
-            p.pair("Printed", printed)
-            if (accept) { p.feed(1); p.line("We accept the stage time shown above.") }
-            sign.forEach { who -> p.feed(2); p.line("_".repeat(cols)); p.line(who) }
-            p.feed(1).center().line("Provisional until confirmed by").line("the Clerk of the Course").left()
-        }
-
-        copy("MARSHAL COPY", "Retain - hand to Clerk of the Course",
-             listOf("Driver signature", "Co-driver signature"), accept = true)
-        p.feed(3).center().line("x - - - - tear here - - - - x").left().feed(3)
-        copy("CREW COPY", "Keep as proof of your stage time", listOf("Marshal signature"), accept = false)
-        return p.finish().bytes()
+        val p = EscPos(cols, dots).center()
+        SlipImage.render(context, s, marshalCopy = true, width = dots).let { p.image(it); it.recycle() }
+        p.feed(2).line("- - - - - tear here - - - - -").feed(3)
+        SlipImage.render(context, s, marshalCopy = false, width = dots).let { p.image(it); it.recycle() }
+        return p.left().finish().bytes()
     }
 
     fun sheet(context: Context, section: RhlSection?, slips: List<ResultPrinter.Slip>,

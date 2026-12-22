@@ -135,7 +135,7 @@ object ThermalPrinter {
                     flushText()
                     delay(150)
                     out.write(data, i, end - i); out.flush()            // the whole picture at once
-                    delay(600L + rows * 8L)                             // let it finish printing
+                    delay(150L + rows * 5L)                             // let it finish printing
                     i = end
                 } else {
                     text.write(data[i].toInt()); i++
