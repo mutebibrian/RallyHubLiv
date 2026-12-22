@@ -94,7 +94,11 @@ object ResultPrinter {
 
     fun printSlip(context: Context, slip: Slip) {
         // Built-in / Bluetooth receipt printer set up in Admin › Printer: print straight away.
-        if (ThermalPrinter.printIfDirect(context) { ReceiptLayouts.slip(context, slip, it.cols, it.dots) }) return
+        // Two separate receipts: the marshal's copy, then the driver's copy.
+        if (ThermalPrinter.printJobsIfDirect(context) {
+                listOf(ReceiptLayouts.slipCopy(context, slip, it.cols, it.dots, marshalCopy = true),
+                       ReceiptLayouts.slipCopy(context, slip, it.cols, it.dots, marshalCopy = false))
+            }) return
         printHtml(context, "RallyHub ${slip.sectionCode} car ${slip.carNumber}", slipHtml(context, slip))
     }
 
@@ -231,7 +235,7 @@ object ResultPrinter {
         )
         // Crew keeps this one, signed by the marshal, as proof of their time.
         val crewCopy = card(
-            "CREW COPY<small>KEEP AS PROOF OF YOUR STAGE TIME</small>",
+            "DRIVER COPY<small>KEEP AS PROOF OF YOUR STAGE TIME</small>",
             """<div class="sign"><div>Marshal signature</div></div>""",
             " page-break"
         )

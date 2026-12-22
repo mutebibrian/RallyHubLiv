@@ -245,12 +245,18 @@ object ThermalPrinter {
      * Prints in the background when a direct printer is set up; returns false when the
      * Android print dialog should be used instead.
      */
-    fun printIfDirect(context: Context, build: (Settings) -> ByteArray): Boolean {
+    fun printIfDirect(context: Context, build: (Settings) -> ByteArray): Boolean =
+        printJobsIfDirect(context) { listOf(build(it)) }
+
+    /** Several receipts, printed one after the other with a pause between (e.g. two copies). */
+    fun printJobsIfDirect(context: Context, build: (Settings) -> List<ByteArray>): Boolean {
         val s = settings(context)
         if (s.mode == Mode.SYSTEM) return false
         val app = context.applicationContext
         scope.launch {
-            val msg = runCatching { send(app, s, build(s)) }
+            val msg = runCatching {
+                build(s).forEachIndexed { i, job -> if (i > 0) delay(2500); send(app, s, job) }
+            }
                 .fold({ "Printing…" }, { "Printer error: ${it.message ?: it.javaClass.simpleName}. Check Admin › Printer." })
             Handler(Looper.getMainLooper()).post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }
         }

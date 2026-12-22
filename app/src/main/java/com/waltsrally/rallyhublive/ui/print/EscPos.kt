@@ -116,7 +116,11 @@ object ReceiptLayouts {
     }
 
     /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */
-    fun slip(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int): ByteArray {
+    fun slip(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int): ByteArray =
+        slipCopy(context, s, cols, dots, marshalCopy = true) + slipCopy(context, s, cols, dots, marshalCopy = false)
+
+    /** One copy: the marshal's (signed by the crew) or the driver's (signed by the marshal). */
+    fun slipCopy(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int, marshalCopy: Boolean): ByteArray {
         val p = EscPos(cols, dots)
         val status = when {
             s.isDnf       -> "DID NOT FINISH"
@@ -151,10 +155,9 @@ object ReceiptLayouts {
             p.feed(1).center().line("Provisional until confirmed by").line("the Clerk of the Course").left()
         }
 
-        copy("MARSHAL COPY", "Retain - hand to Clerk of the Course",
-             listOf("Driver signature", "Co-driver signature"), accept = true)
-        p.feed(3).center().line("x - - - - tear here - - - - x").left().feed(3)
-        copy("CREW COPY", "Keep as proof of your stage time", listOf("Marshal signature"), accept = false)
+        if (marshalCopy) copy("MARSHAL COPY", "Retain - hand to Clerk of the Course",
+                              listOf("Driver signature", "Co-driver signature"), accept = true)
+        else copy("DRIVER COPY", "Keep as proof of your stage time", listOf("Marshal signature"), accept = false)
         return p.finish().bytes()
     }
 
