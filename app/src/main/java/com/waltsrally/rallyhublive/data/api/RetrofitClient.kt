@@ -31,6 +31,15 @@ object RetrofitClient {
                     .build()
             )
         }
+        // Every reply's Date header keeps the phone's clock in step with the server (offline times)
+        .addInterceptor { chain ->
+            val sent = System.currentTimeMillis()
+            val resp = chain.proceed(chain.request())
+            com.waltsrally.rallyhublive.data.offline.TimeSync.onResponse(
+                resp.header("Date"), sent, System.currentTimeMillis()
+            )
+            resp
+        }
         .addInterceptor(HttpLoggingInterceptor().apply {
             level = HttpLoggingInterceptor.Level.BODY
         })

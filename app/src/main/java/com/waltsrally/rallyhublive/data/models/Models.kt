@@ -72,7 +72,11 @@ data class CarsResponse(
 
 data class RecordStartRequest(
     @SerializedName("section_id") val sectionId: Int,
-    @SerializedName("car_number") val carNumber: String
+    @SerializedName("car_number") val carNumber: String,
+    // Moment the marshal tapped START (server-local), for times synced after being offline
+    @SerializedName("start_time") val startTime: String? = null,
+    @SerializedName("client_time_ms") val clientTimeMs: Long? = null,
+    @SerializedName("recorded_offline") val recordedOffline: Int? = null
 )
 
 data class RecordStartResponse(
@@ -87,7 +91,9 @@ data class RecordStartResponse(
 data class RecordTimeRequest(
     @SerializedName("section_id") val sectionId: Int,
     @SerializedName("car_number") val carNumber: String,
-    @SerializedName("finish_time") val finishTime: String? = null
+    @SerializedName("finish_time") val finishTime: String? = null,
+    @SerializedName("client_time_ms") val clientTimeMs: Long? = null,
+    @SerializedName("recorded_offline") val recordedOffline: Int? = null
 )
 
 data class RecordTimeResponse(
@@ -100,7 +106,11 @@ data class RecordTimeResponse(
 
 data class RecordDNFRequest(
     @SerializedName("section_id") val sectionId: Int,
-    @SerializedName("car_number") val carNumber: String
+    @SerializedName("car_number") val carNumber: String,
+    @SerializedName("is_dnf") val isDnf: Int = 1,
+    @SerializedName("finish_time") val finishTime: String? = null,
+    @SerializedName("client_time_ms") val clientTimeMs: Long? = null,
+    @SerializedName("recorded_offline") val recordedOffline: Int? = null
 )
 
 data class RecordDNFResponse(

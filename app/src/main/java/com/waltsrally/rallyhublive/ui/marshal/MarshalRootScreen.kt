@@ -34,7 +34,8 @@ private val MARSHAL_TABS = listOf(
 
 @Composable
 fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
-    val vm = remember { MarshalViewModel() }
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val vm = remember { MarshalViewModel(appContext) }
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val error by vm.error.collectAsState()
@@ -112,13 +113,16 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
             }
         }
     ) { padding ->
-        Box(modifier = Modifier.padding(padding)) {
+        Column(modifier = Modifier.padding(padding)) {
+            OfflineBanner(vm)
+            Box(Modifier.weight(1f)) {
             when (selectedTab) {
                 0 -> StartMarshalScreen(vm = vm)
                 1 -> FinishMarshalScreen(vm = vm, marshalName = user.name)
                 2 -> SectionsStatusScreen(vm = vm)
                 3 -> BoardScreen(vm = vm)
                 4 -> AdminScreen(vm = vm)
+            }
             }
         }
     }

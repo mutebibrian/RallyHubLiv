@@ -1,9 +1,22 @@
 package com.waltsrally.rallyhublive.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.waltsrally.rallyhublive.data.api.RetrofitClient
 import com.waltsrally.rallyhublive.data.models.*
+import com.waltsrally.rallyhublive.data.offline.OfflineStore
+import com.waltsrally.rallyhublive.data.offline.PendingTime
+import com.waltsrally.rallyhublive.data.offline.TimeSync
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import retrofit2.HttpException
+import java.io.IOException
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,7 +26,30 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class MarshalViewModel : ViewModel() {
+/**
+ * Marshal screens' state. Works offline: every START / FINISH / DNF is captured on the
+ * phone the instant it is tapped (outbox), shown straight away, and sent to the server
+ * as soon as there is signal. Sections and car lists are cached for use with no signal.
+ */
+class MarshalViewModel(context: Context) : ViewModel() {
+
+    private val store = OfflineStore(context.applicationContext)
+    init { TimeSync.init(context.applicationContext) }
+
+    /** Times captured on this phone that are not (correctly) on the server yet. */
+    private val _outbox = MutableStateFlow(store.outbox())
+    val outbox: StateFlow<List<PendingTime>> = _outbox
+
+    /** false once a request fails for lack of signal; true again on the next success. */
+    private val _online = MutableStateFlow(true)
+    val online: StateFlow<Boolean> = _online
+
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing
+
+    /** Cars as the server last reported them (before the outbox is laid over them). */
+    private var serverCars: List<CarEntry> = emptyList()
+    private val syncLock = Mutex()
 
     private val _sections = MutableStateFlow<List<RhlSection>>(emptyList())
     val sections: StateFlow<List<RhlSection>> = _sections
@@ -25,9 +61,11 @@ class MarshalViewModel : ViewModel() {
     val cars: StateFlow<List<CarEntry>> = _cars
 
     // Cars that have started (startTime != null) — drives FinishMarshalScreen
-    val startedCars: StateFlow<List<CarEntry>> = _cars
-        .map { list -> list.filter { it.startTime != null } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // Offline, the finish marshal can't know about new starts, so every car is listed (started ones first).
+    val startedCars: StateFlow<List<CarEntry>> = combine(_cars, _online) { list, online ->
+        if (online) list.filter { it.startTime != null }
+        else list.sortedBy { if (it.startTime != null) 0 else 1 }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Countdown for the finish-screen auto-poll (counts 10 → 0)
     private val _pollCountdown = MutableStateFlow(10)
@@ -55,6 +93,7 @@ class MarshalViewModel : ViewModel() {
 
     fun init() {
         loadSections()
+        startSyncLoop()
     }
 
     fun loadSections() {
@@ -62,9 +101,11 @@ class MarshalViewModel : ViewModel() {
             _loading.value = true
             try {
                 val resp = RetrofitClient.api.getSections()
+                markOnline()
                 val secs = resp.sections ?: emptyList()
                 if (secs.isNotEmpty()) {
                     _sections.value = secs
+                    withContext(Dispatchers.IO) { store.saveSections(secs) }
                     if (_selectedSection.value == null) {
                         _selectedSection.value = secs.firstOrNull()
                     }
@@ -72,7 +113,14 @@ class MarshalViewModel : ViewModel() {
                     _error.value = "Failed to load sections"
                 }
             } catch (e: Exception) {
-                _error.value = e.message
+                if (isOffline(e)) {
+                    markOffline()
+                    val cached = withContext(Dispatchers.IO) { store.sections() }
+                    if (cached.isNotEmpty()) {
+                        _sections.value = cached
+                        if (_selectedSection.value == null) _selectedSection.value = cached.first()
+                    } else _error.value = "No signal, and no saved stages on this phone yet"
+                } else _error.value = e.message
             } finally {
                 _loading.value = false
             }
@@ -89,37 +137,214 @@ class MarshalViewModel : ViewModel() {
         viewModelScope.launch {
             _loading.value = true
             try {
-                val resp = RetrofitClient.api.getAllCars(sectionId = sid)
-                _cars.value = resp.cars ?: emptyList()
+                refreshCars(sid)
             } catch (e: Exception) {
-                _error.value = e.message
+                if (isOffline(e)) {
+                    markOffline()
+                    if (serverCars.isEmpty() || _cars.value.isEmpty()) {
+                        serverCars = withContext(Dispatchers.IO) { store.cars(sid) }.orEmpty()
+                    }
+                    publishCars()
+                } else _error.value = e.message
             } finally {
                 _loading.value = false
             }
         }
     }
 
-    fun recordActualStart(carNumber: String) {
-        val sid = _selectedSection.value?.id ?: return
-        viewModelScope.launch {
-            try {
-                val resp = RetrofitClient.api.recordStart(
-                    body  = RecordStartRequest(sectionId = sid, carNumber = carNumber)
-                )
-                if (resp.ok == true) {
-                    // Flash the cell, then refresh
-                    _flashedCar.value = carNumber
-                    delay(600)
-                    _flashedCar.value = null
-                    loadAllCars()
-                } else {
-                    _error.value = resp.error ?: "Failed"
+    private suspend fun refreshCars(sid: Int) {
+        val resp = RetrofitClient.api.getAllCars(sectionId = sid)
+        markOnline()
+        if (_selectedSection.value?.id != sid) return
+        serverCars = resp.cars ?: emptyList()
+        withContext(Dispatchers.IO) { store.saveCars(sid, serverCars) }
+        publishCars()
+    }
+
+    /** Server cars with this phone's not-yet-synced times laid on top. */
+    private fun publishCars() {
+        val sid = _selectedSection.value?.id
+        val pending = _outbox.value.filter { it.sectionId == sid && it.isWaiting }
+        _cars.value = serverCars.map { car ->
+            var c = car
+            pending.filter { it.car == car.carNumber }.sortedBy { it.capturedAt }.forEach { p ->
+                c = when (p.kind) {
+                    "start"  -> if (c.startTime == null) c.copy(startTime = TimeSync.formatServer(p.capturedAt)) else c
+                    "finish" -> if (c.ffId == null) c.copy(
+                        ffId = "offline",
+                        elapsedSeconds = TimeSync.parseServer(c.startTime)?.let { st ->
+                            "%.2f".format(Locale.US, (p.capturedAt - st) / 1000.0)
+                        }
+                    ) else c
+                    else     -> if (c.ffId == null) c.copy(ffId = "offline", isDnfRaw = "1") else c
                 }
-            } catch (e: Exception) {
-                _error.value = e.message
+            }
+            c
+        }
+    }
+
+    // ── Outbox: capture now, send when there is signal ──────────────────────────
+
+    private fun capture(kind: String, carNumber: String) {
+        val section = _selectedSection.value ?: return
+        val item = PendingTime(
+            kind = kind, sectionId = section.id, sectionCode = section.sectionCode,
+            car = carNumber, capturedAt = TimeSync.now()
+        )
+        updateOutbox { it + item }
+        publishCars()
+        viewModelScope.launch {
+            _flashedCar.value = carNumber
+            delay(600)
+            _flashedCar.value = null
+        }
+        viewModelScope.launch {
+            syncNow()
+            if (_outbox.value.any { it.id == item.id && it.state == PendingTime.STATE_PENDING }) {
+                _toastMessage.value = "No signal · car #$carNumber ${kindLabel(kind)} " +
+                    "${TimeSync.formatServer(item.capturedAt).substring(11)} saved on phone, will sync"
             }
         }
     }
+
+    private fun kindLabel(kind: String) = when (kind) { "start" -> "start"; "finish" -> "finish"; else -> "DNF" }
+
+    private fun updateOutbox(change: (List<PendingTime>) -> List<PendingTime>) {
+        val next = change(_outbox.value)
+        _outbox.value = next
+        store.saveOutbox(next)
+    }
+
+    private fun replace(item: PendingTime, with: PendingTime?) =
+        updateOutbox { list -> list.mapNotNull { if (it.id == item.id) with else it } }
+
+    /** Marshal removes an entry from the outbox (e.g. a refused or already-fixed time). */
+    fun discardPending(id: String) {
+        updateOutbox { list -> list.filterNot { it.id == id } }
+        publishCars()
+    }
+
+    fun retrySyncNow() { viewModelScope.launch { syncNow(force = true) } }
+
+    private fun startSyncLoop() {
+        viewModelScope.launch {
+            var tick = 0
+            while (true) {
+                delay(5_000)
+                tick++
+                val waiting = _outbox.value.any { it.state != PendingTime.STATE_CHECK }
+                // Offline with nothing to send: still probe every 15 s so the banner clears.
+                if (waiting) syncNow(force = tick % 3 == 0)
+                else if (!_online.value && tick % 3 == 0) loadAllCars()
+            }
+        }
+    }
+
+    /**
+     * Sends waiting times, oldest first. Stops at the first lack of signal.
+     * Refused items are kept (state "error") and retried every few rounds:
+     * e.g. a finish may arrive before the start marshal's own offline start has synced.
+     */
+    private suspend fun syncNow(force: Boolean = false) = syncLock.withLock {
+        val queue = _outbox.value.filter {
+            it.state == PendingTime.STATE_PENDING || (force && it.state == PendingTime.STATE_ERROR)
+        }.sortedBy { it.capturedAt }
+        if (queue.isEmpty()) return@withLock
+        _syncing.value = true
+        var sent = false
+        try {
+            for (item in queue) {
+                try {
+                    sendOne(item)
+                    sent = true
+                } catch (e: Exception) {
+                    if (isOffline(e)) { markOffline(); break }
+                    replace(item, item.copy(state = PendingTime.STATE_ERROR,
+                        note = e.message ?: "Server error", attempts = item.attempts + 1))
+                }
+            }
+        } finally {
+            _syncing.value = false
+        }
+        _selectedSection.value?.id?.let { sid -> if (sent) runCatching { refreshCars(sid) } }
+        publishCars()
+    }
+
+    private suspend fun sendOne(item: PendingTime) {
+        val api = RetrofitClient.api
+        val delayed = TimeSync.now() - item.capturedAt > 1_500
+        val at = TimeSync.formatServer(item.capturedAt)
+        val offlineFlag = if (delayed) 1 else null
+        when (item.kind) {
+            "start" -> {
+                val resp = api.recordStart(body = RecordStartRequest(
+                    sectionId = item.sectionId, carNumber = item.car,
+                    startTime = at, clientTimeMs = item.capturedAt, recordedOffline = offlineFlag
+                ))
+                markOnline()
+                if (resp.ok != true) { refused(item, resp.error); return }
+                if (!delayed) TimeSync.learnZone(resp.startTime, TimeSync.now())
+                val serverAt = TimeSync.parseServer(resp.startTime)
+                if (serverAt != null && abs(serverAt - item.capturedAt) > 1_000) {
+                    // Server stamped the sync time: put the real start back (to the second).
+                    val fixed = runCatching {
+                        api.setAdminStartTime(body = SetAdminStartRequest(
+                            item.sectionId, item.car, TimeSync.formatServer(item.capturedAt, false).substring(11)
+                        )).ok == true
+                    }.getOrDefault(false)
+                    if (!fixed) {
+                        replace(item, item.copy(state = PendingTime.STATE_CHECK,
+                            note = "Server has start ${resp.startTime?.take(19)?.drop(11)}, " +
+                                   "tapped at ${at.substring(11)}. Correct it in Admin."))
+                        return
+                    }
+                }
+                replace(item, null)
+            }
+            else -> {
+                val dnf = item.kind == "dnf"
+                val (ok, err) = if (dnf) api.recordDnf(body = RecordDNFRequest(
+                    sectionId = item.sectionId, carNumber = item.car,
+                    finishTime = at, clientTimeMs = item.capturedAt, recordedOffline = offlineFlag
+                )).let { it.ok to it.error } else api.recordTime(body = RecordTimeRequest(
+                    sectionId = item.sectionId, carNumber = item.car,
+                    finishTime = at, clientTimeMs = item.capturedAt, recordedOffline = offlineFlag
+                )).let { it.ok to it.error }
+                markOnline()
+                if (ok != true) { refused(item, err); return }
+                if (!dnf && delayed) {
+                    // The server may have used the moment it received this instead of the tap.
+                    val car = runCatching { api.getAllCars(sectionId = item.sectionId).cars }
+                        .getOrNull()?.firstOrNull { it.carNumber == item.car }
+                    val start = TimeSync.parseServer(car?.startTime)
+                    val serverElapsed = car?.elapsedSeconds?.toDoubleOrNull()
+                    if (start != null && serverElapsed != null) {
+                        val expected = (item.capturedAt - start) / 1000.0
+                        if (abs(serverElapsed - expected) > 1.0) {
+                            replace(item, item.copy(state = PendingTime.STATE_CHECK,
+                                note = "Server stage time ${"%.2f".format(Locale.US, serverElapsed)} s, but finish was " +
+                                       "tapped at ${at.substring(11)} (${"%.2f".format(Locale.US, expected)} s). Correct it in Admin."))
+                            return
+                        }
+                    }
+                }
+                replace(item, null)
+            }
+        }
+    }
+
+    private fun refused(item: PendingTime, error: String?) {
+        replace(item, item.copy(state = PendingTime.STATE_ERROR,
+            note = error ?: "Refused by server", attempts = item.attempts + 1))
+    }
+
+    private fun isOffline(e: Throwable): Boolean =
+        e is IOException || (e is HttpException && e.code() >= 500)
+
+    private fun markOnline() { _online.value = true }
+    private fun markOffline() { _online.value = false }
+
+    fun recordActualStart(carNumber: String) = capture("start", carNumber)
 
     fun setAdminStartTime(carNumber: String, timeString: String) {
         val sid = _selectedSection.value?.id ?: return
@@ -202,47 +427,9 @@ class MarshalViewModel : ViewModel() {
         _pollCountdown.value = 10
     }
 
-    fun recordFinishTime(carNumber: String) {
-        val sid = _selectedSection.value?.id ?: return
-        viewModelScope.launch {
-            try {
-                val resp = RetrofitClient.api.recordTime(
-                    body  = RecordTimeRequest(sectionId = sid, carNumber = carNumber)
-                )
-                if (resp.ok == true) {
-                    _flashedCar.value = carNumber
-                    delay(600)
-                    _flashedCar.value = null
-                    loadAllCars()
-                } else {
-                    _error.value = resp.error ?: "Failed"
-                }
-            } catch (e: Exception) {
-                _error.value = e.message
-            }
-        }
-    }
+    fun recordFinishTime(carNumber: String) = capture("finish", carNumber)
 
-    fun recordDNF(carNumber: String) {
-        val sid = _selectedSection.value?.id ?: return
-        viewModelScope.launch {
-            try {
-                val resp = RetrofitClient.api.recordDnf(
-                    body  = RecordDNFRequest(sectionId = sid, carNumber = carNumber)
-                )
-                if (resp.ok == true) {
-                    _flashedCar.value = carNumber
-                    delay(600)
-                    _flashedCar.value = null
-                    loadAllCars()
-                } else {
-                    _error.value = resp.error ?: "DNF failed"
-                }
-            } catch (e: Exception) {
-                _error.value = e.message
-            }
-        }
-    }
+    fun recordDNF(carNumber: String) = capture("dnf", carNumber)
 
     fun loadResults() {
         val sid = _selectedSection.value?.id ?: return
