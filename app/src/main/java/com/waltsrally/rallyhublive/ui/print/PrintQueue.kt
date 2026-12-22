@@ -30,6 +30,12 @@ object PrintQueue {
         else put(c, "skipped_$sectionId", get(c, "skipped_$sectionId") + car)
     }
 
+    /** Print station: the Finish tab only lists finished crews to print (no FINISH/DNF buttons).
+     *  On by default on a terminal set to its built-in printer. */
+    fun printStation(c: Context): Boolean = prefs(c).getBoolean("station",
+        ThermalPrinter.settings(c).mode == ThermalPrinter.Mode.SERIAL)
+    fun setPrintStation(c: Context, on: Boolean) = prefs(c).edit().putBoolean("station", on).apply()
+
     fun autoPrint(c: Context): Boolean = prefs(c).getBoolean("auto", false)
     fun setAutoPrint(c: Context, on: Boolean) = prefs(c).edit().putBoolean("auto", on).apply()
 }

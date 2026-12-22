@@ -111,8 +111,8 @@ object ReceiptLayouts {
 
     private fun EscPos.header(context: Context, title: String) {
         center()
-        logo(context)?.let { image(it, widthDots = (cols * 12 * 0.7).toInt()) }
-        bold(true); line(title); bold(false)
+        // Text, not the logo picture: the AP02's printer garbles the lines after an image.
+        bold(true).size(2).line("RALLY HUB").size(1).line(title).bold(false)
     }
 
     /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */

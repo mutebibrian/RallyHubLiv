@@ -3,6 +3,7 @@ package com.waltsrally.rallyhublive.ui.marshal
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -136,50 +138,65 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
         onDispose { vm.stopFinishPolling() }
     }
 
+    val station = remember { PrintQueue.printStation(context) }
+
     TabletFrame {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // ── Header ─────────────────────────────────────────────────────────
-            ClockPanel(
-                clock         = clock,
-                section       = selectedSection,
-                onPickSection = { showSectionPicker = true },
-                modifier      = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp),
-                trailing      = { PollBadge(pollCountdown) }
+        if (station) {
+            PrintStationBody(
+                clock        = clock,
+                stage        = selectedSection?.sectionCode ?: "Pick stage",
+                stageName    = selectedSection?.sectionName.orEmpty(),
+                poll         = pollCountdown,
+                loading      = loading && finishedCars.isEmpty(),
+                toPrint      = readyCars,
+                printedCars  = finishedCars.filter { it.carNumber in printed || it.carNumber in skipped },
+                onPickStage  = { showSectionPicker = true },
+                onPrint      = { printCar(it) },
+                onSkip       = { PrintQueue.done(context, sid, it.carNumber, printed = false); queueVersion++ },
+                onFindCar    = { showFindCar = true },
+                onPrintAll   = { printAll() }
             )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        } else {
+            // One scrolling list, header included, so small screens get room for the cars.
+            LazyColumn(
+                contentPadding      = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier            = Modifier.fillMaxSize()
             ) {
-                StatTile("In transit", "${inTransitCars.size}", Success, Modifier.weight(1f))
-                StatTile("Finished", "${finishedCars.size}", BrandBlue, Modifier.weight(1f))
-            }
-
-            // Any crew's card, by car number (e.g. a car timed on another phone)
-            OutlinedButton(
-                onClick  = { showFindCar = true },
-                shape    = RoundedCornerShape(10.dp),
-                border   = BorderStroke(1.dp, BrandBlue),
-                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
-            ) {
-                Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Print a car's time card by number", color = BrandBlue, fontWeight = FontWeight.Bold)
-            }
-
-            // ── Body ───────────────────────────────────────────────────────────
-            if (loading && startedCars.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandBlue)
+                item {
+                    ClockPanel(
+                        clock         = clock,
+                        section       = selectedSection,
+                        onPickSection = { showSectionPicker = true },
+                        trailing      = { PollBadge(pollCountdown) }
+                    )
                 }
-            } else {
-                LazyColumn(
-                    contentPadding      = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier            = Modifier.fillMaxSize()
-                ) {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StatTile("In transit", "${inTransitCars.size}", Success, Modifier.weight(1f))
+                        StatTile("Finished", "${finishedCars.size}", BrandBlue, Modifier.weight(1f))
+                    }
+                }
+                item {
+                    OutlinedButton(
+                        onClick  = { showFindCar = true },
+                        shape    = RoundedCornerShape(10.dp),
+                        border   = BorderStroke(1.dp, BrandBlue),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Print a car's time card by number", color = BrandBlue, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (loading && startedCars.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = BrandBlue)
+                        }
+                    }
+                } else {
                     // ── READY TO PRINT (every crew finished here, until printed) ─
                     if (readyCars.isNotEmpty()) {
                         item { SectionLabel("Ready to print · ${readyCars.size}") }
@@ -576,4 +593,148 @@ private fun FindCarDialog(stage: String, onDismiss: () -> Unit, lookup: (String)
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = InkMuted) } }
     )
+}
+
+// ── Print station (POS terminal): only finished crews, tap to print ─────────────
+
+@Composable
+private fun PrintStationBody(
+    clock: String, stage: String, stageName: String, poll: Int, loading: Boolean,
+    toPrint: List<CarEntry>, printedCars: List<CarEntry>,
+    onPickStage: () -> Unit, onPrint: (CarEntry) -> Unit, onSkip: (CarEntry) -> Unit,
+    onFindCar: () -> Unit, onPrintAll: () -> Unit
+) {
+    var showPrinted by remember { mutableStateOf(false) }
+    LazyColumn(
+        contentPadding      = PaddingValues(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier            = Modifier.fillMaxSize()
+    ) {
+        // Compact header: stage (tap to change) and clock on one line
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(BrandBlue)
+                    .clickable { onPickStage() }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(stage, color = BrandBlue, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
+                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White)
+                         .padding(horizontal = 8.dp, vertical = 4.dp))
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(stageName.ifBlank { "Tap to choose stage" }, color = Color.White, fontSize = 14.sp,
+                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("$clock  ·  refresh ${poll}s", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp,
+                         fontFamily = FontFamily.Monospace)
+                }
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Change stage", tint = Color.White)
+            }
+        }
+
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("To print · ${toPrint.size}", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
+                     modifier = Modifier.weight(1f))
+                IconButton(onClick = onFindCar) {
+                    Icon(Icons.Default.Search, contentDescription = "Print by car number", tint = BrandBlue)
+                }
+            }
+        }
+
+        if (loading) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = BrandBlue)
+                }
+            }
+        } else if (toPrint.isEmpty()) {
+            item {
+                RallyCard(Modifier.fillMaxWidth()) {
+                    EmptyState(
+                        icon    = Icons.Default.CheckCircle,
+                        title   = "Nothing to print",
+                        message = "Crews appear here as soon as they finish $stage."
+                    )
+                }
+            }
+        } else {
+            items(toPrint, key = { "p_${it.carNumber}" }) { car ->
+                StationCard(car, onPrint = { onPrint(car) }, onSkip = { onSkip(car) })
+            }
+        }
+
+        if (printedCars.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CardBg)
+                        .clickable { showPrinted = !showPrinted }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Success, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Printed · ${printedCars.size}", color = Ink, fontWeight = FontWeight.Bold,
+                         fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Icon(if (showPrinted) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                         contentDescription = null, tint = InkMuted)
+                }
+            }
+            if (showPrinted) {
+                items(printedCars, key = { "d_${it.carNumber}" }) { car ->
+                    FinishedCarRow(car = car, printed = true, onPrint = { onPrint(car) })
+                }
+            }
+        }
+
+        item {
+            TextButton(onClick = onPrintAll, modifier = Modifier.fillMaxWidth()) {
+                Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Print stage results sheet", color = BrandBlue, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** One finished crew: tap anywhere on the card to print its time card. */
+@Composable
+private fun StationCard(car: CarEntry, onPrint: () -> Unit, onSkip: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(BrandBlueLight)
+            .border(2.dp, BrandBlue, RoundedCornerShape(14.dp))
+            .clickable { onPrint() }
+            .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("#${car.carNumber}", color = BrandBlue, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+             modifier = Modifier.widthIn(min = 56.dp))
+        Column(Modifier.weight(1f)) {
+            Text(car.driverName.ifBlank { "Car #${car.carNumber}" }, color = Ink, fontSize = 14.sp,
+                 fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = if (car.isDnf) "DNF"
+                       else car.elapsedSeconds?.toDoubleOrNull()?.let { ResultPrinter.formatElapsed(it) } ?: "Time recorded",
+                color = if (car.isDnf) BrandRed else Ink,
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
+            )
+        }
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(BrandBlue),
+            contentAlignment = Alignment.Center
+        ) { Icon(PrintIcon, contentDescription = "Print", tint = Color.White, modifier = Modifier.size(24.dp)) }
+        IconButton(onClick = onSkip) {
+            Icon(Icons.Default.Close, contentDescription = "Don't print", tint = InkMuted)
+        }
+    }
 }

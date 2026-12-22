@@ -61,6 +61,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
     val ports = remember { ThermalPrinter.serialPorts() }
     var paired by remember { mutableStateOf(ThermalPrinter.pairedBluetooth()) }
     var autoPrint by remember { mutableStateOf(PrintQueue.autoPrint(context)) }
+    var station by remember { mutableStateOf(PrintQueue.printStation(context)) }
 
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         paired = ThermalPrinter.pairedBluetooth()
@@ -179,6 +180,15 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                            colors = SwitchDefaults.colors(checkedTrackColor = BrandBlue))
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Print station", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Finish tab shows only finished crews to print, no FINISH / DNF buttons", color = InkMuted, fontSize = 12.sp)
+                    }
+                    Switch(checked = station, onCheckedChange = { station = it },
+                           colors = SwitchDefaults.colors(checkedTrackColor = BrandBlue))
+                }
+
                 status?.let {
                     Text(it, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
                          color = if (it.startsWith("Failed")) BrandRed else Ink)
@@ -187,7 +197,8 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
         },
         confirmButton = {
             Button(
-                onClick = { ThermalPrinter.save(context, s); PrintQueue.setAutoPrint(context, autoPrint); onClose() },
+                onClick = { ThermalPrinter.save(context, s); PrintQueue.setAutoPrint(context, autoPrint)
+                           PrintQueue.setPrintStation(context, station); onClose() },
                 colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
             ) { Text("SAVE", fontWeight = FontWeight.ExtraBold) }
         },
