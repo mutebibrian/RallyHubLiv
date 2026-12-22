@@ -72,12 +72,19 @@ object ResultPrinter {
             sectionName    = section?.sectionName ?: r?.sectionName.orEmpty(),
             distanceKm     = section?.distanceKm ?: r?.distanceKm?.toDoubleOrNull(),
             startTime      = car.startTime ?: r?.startTime,
-            finishTime     = r?.finishTime ?: r?.ffTime,
+            finishTime     = r?.finishTime ?: r?.ffTime ?: finishFrom(car.startTime ?: r?.startTime, elapsed),
             elapsedSeconds = elapsed,
             isDnf          = car.isDnf || r?.isDnf == 1,
             isJumpStart    = r?.isJumpStart.isTruthy(),
             marshalName    = r?.marshalName?.takeIf { it.isNotBlank() } ?: marshalName
         )
+    }
+
+    /** Finish = start + stage time, for a finish recorded offline that the server hasn't returned yet. */
+    private fun finishFrom(start: String?, elapsed: Double?): String? {
+        val st = com.waltsrally.rallyhublive.data.offline.TimeSync.parseServer(start) ?: return null
+        val e = elapsed ?: return null
+        return com.waltsrally.rallyhublive.data.offline.TimeSync.formatServer(st + Math.round(e * 1000))
     }
 
     // ── Printing ──────────────────────────────────────────────────────────────

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.waltsrally.rallyhublive.data.models.CarEntry
 import com.waltsrally.rallyhublive.ui.components.*
 import com.waltsrally.rallyhublive.ui.print.PrintIcon
+import com.waltsrally.rallyhublive.ui.print.PrintQueue
 import com.waltsrally.rallyhublive.ui.print.ResultPrinter
 import kotlinx.coroutines.launch
 import com.waltsrally.rallyhublive.ui.theme.*
@@ -52,17 +53,30 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     var showSectionPicker by remember { mutableStateOf(false) }
     var finishedExpanded  by remember { mutableStateOf(true) }
     var confirmDNF        by remember { mutableStateOf<String?>(null) }
-    // Car this marshal just finished — offered for printing once the server confirms it
-    var justFinished      by remember { mutableStateOf<String?>(null) }
-
     val context = LocalContext.current
     val scope   = rememberCoroutineScope()
 
+    // Crews finished on this phone whose time card hasn't been printed yet (kept on the phone).
+    val sid = selectedSection?.id ?: -1
+    var queueVersion by remember { mutableIntStateOf(0) }
+    val waiting = remember(sid, queueVersion) { PrintQueue.waiting(context, sid) }
+    val printed = remember(sid, queueVersion) { PrintQueue.printed(context, sid) }
+    val readyCars = finishedCars.filter { it.carNumber in waiting }
+
+    fun finishedHere(car: String) { PrintQueue.finishedHere(context, sid, car); queueVersion++ }
+
     fun printCar(car: CarEntry) {
+        PrintQueue.done(context, sid, car.carNumber); queueVersion++
         scope.launch {
             val results = vm.fetchSectionResults()
             ResultPrinter.printSlip(context, ResultPrinter.slipFor(car, selectedSection, results, marshalName))
         }
+    }
+
+    // Auto-print (Admin › Printer): print each crew's card as soon as their time is in.
+    LaunchedEffect(readyCars.map { it.carNumber + it.elapsedSeconds + it.isDnf }) {
+        if (!PrintQueue.autoPrint(context)) return@LaunchedEffect
+        readyCars.firstOrNull { it.isDnf || it.elapsedSeconds != null }?.let { printCar(it) }
     }
 
     fun printAll() {
@@ -118,13 +132,14 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier            = Modifier.fillMaxSize()
                 ) {
-                    // ── READY TO PRINT (car just finished) ─────────────────────
-                    finishedCars.firstOrNull { it.carNumber == justFinished }?.let { car ->
-                        item(key = "ready_${car.carNumber}") {
+                    // ── READY TO PRINT (every crew finished here, until printed) ─
+                    if (readyCars.isNotEmpty()) {
+                        item { SectionLabel("Ready to print · ${readyCars.size}") }
+                        items(readyCars, key = { "ready_${it.carNumber}" }) { car ->
                             ReadyToPrintCard(
                                 car       = car,
-                                onPrint   = { printCar(car); justFinished = null },
-                                onDismiss = { justFinished = null }
+                                onPrint   = { printCar(car) },
+                                onDismiss = { PrintQueue.done(context, sid, car.carNumber, printed = false); queueVersion++ }
                             )
                         }
                     }
@@ -147,7 +162,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                             InTransitCard(
                                 car       = car,
                                 isFlashed = flashedCar == car.carNumber,
-                                onFinish  = { vm.recordFinishTime(car.carNumber); justFinished = car.carNumber },
+                                onFinish  = { vm.recordFinishTime(car.carNumber); finishedHere(car.carNumber) },
                                 onDNF     = { confirmDNF = car.carNumber }
                             )
                         }
@@ -194,7 +209,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
 
                         if (finishedExpanded) {
                             items(finishedCars, key = { "fin_${it.carNumber}" }) { car ->
-                                FinishedCarRow(car = car, onPrint = { printCar(car) })
+                                FinishedCarRow(car = car, printed = car.carNumber in printed, onPrint = { printCar(car) })
                             }
                         }
                     }
@@ -228,7 +243,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
             },
             confirmButton = {
                 Button(
-                    onClick = { vm.recordDNF(carNum); confirmDNF = null },
+                    onClick = { vm.recordDNF(carNum); finishedHere(carNum); confirmDNF = null },
                     colors  = ButtonDefaults.buttonColors(containerColor = BrandRed)
                 ) {
                     Text("Confirm DNF", color = Color.White, fontWeight = FontWeight.Bold)
@@ -375,39 +390,35 @@ private fun ReadyToPrintCard(car: CarEntry, onPrint: () -> Unit, onDismiss: () -
     RallyCard(
         modifier = Modifier.fillMaxWidth(),
         color    = BrandBlueLight,
-        border   = BorderStroke(1.dp, BrandBlue.copy(alpha = 0.4f))
+        border   = BorderStroke(2.dp, BrandBlue)
     ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text       = "Car #${car.carNumber} finished",
-                    color      = Ink,
-                    fontSize   = 16.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = if (car.isDnf) "DNF · time card ready to print"
-                           else "${car.elapsedSeconds?.toDoubleOrNull()?.let { ResultPrinter.formatElapsed(it) } ?: "Time recorded"} · time card ready",
-                    color      = InkMuted,
-                    fontSize   = 13.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("#${car.carNumber}", color = BrandBlue, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(car.driverName.ifBlank { "Car #${car.carNumber}" }, color = Ink, fontSize = 15.sp,
+                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = if (car.isDnf) "DNF"
+                               else car.elapsedSeconds?.toDoubleOrNull()?.let { ResultPrinter.formatElapsed(it) } ?: "Time recorded",
+                        color = if (car.isDnf) BrandRed else Ink,
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Don't print", tint = InkMuted)
+                }
             }
             Button(
-                onClick        = onPrint,
-                colors         = ButtonDefaults.buttonColors(containerColor = BrandBlue),
-                shape          = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                onClick  = onPrint,
+                colors   = ButtonDefaults.buttonColors(containerColor = BrandBlue),
+                shape    = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(end = 10.dp, top = 6.dp).height(52.dp)
             ) {
-                Icon(PrintIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("PRINT", color = Color.White, fontWeight = FontWeight.ExtraBold)
-            }
-            IconButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = InkMuted)
+                Icon(PrintIcon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("PRINT TIME CARD", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
             }
         }
     }
@@ -416,7 +427,7 @@ private fun ReadyToPrintCard(car: CarEntry, onPrint: () -> Unit, onDismiss: () -
 // ── Finished car row ──────────────────────────────────────────────────────────
 
 @Composable
-fun FinishedCarRow(car: CarEntry, onPrint: () -> Unit) {
+fun FinishedCarRow(car: CarEntry, printed: Boolean = false, onPrint: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -457,7 +468,11 @@ fun FinishedCarRow(car: CarEntry, onPrint: () -> Unit) {
             }
         }
         IconButton(onClick = onPrint) {
-            Icon(PrintIcon, contentDescription = "Print time card for car ${car.carNumber}", tint = BrandBlue)
+            Icon(
+                if (printed) Icons.Default.CheckCircle else PrintIcon,
+                contentDescription = (if (printed) "Printed. Reprint" else "Print") + " time card for car ${car.carNumber}",
+                tint = if (printed) Success else BrandBlue
+            )
         }
     }
 }

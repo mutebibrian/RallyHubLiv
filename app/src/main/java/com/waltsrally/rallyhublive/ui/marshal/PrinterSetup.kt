@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.waltsrally.rallyhublive.ui.components.RallyCard
 import com.waltsrally.rallyhublive.ui.print.PrintIcon
+import com.waltsrally.rallyhublive.ui.print.PrintQueue
 import com.waltsrally.rallyhublive.ui.print.ReceiptLayouts
 import com.waltsrally.rallyhublive.ui.print.ThermalPrinter
 import com.waltsrally.rallyhublive.ui.print.ThermalPrinter.Mode
@@ -59,6 +60,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val ports = remember { ThermalPrinter.serialPorts() }
     var paired by remember { mutableStateOf(ThermalPrinter.pairedBluetooth()) }
+    var autoPrint by remember { mutableStateOf(PrintQueue.autoPrint(context)) }
 
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         paired = ThermalPrinter.pairedBluetooth()
@@ -136,6 +138,15 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                     }
                 }
 
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Print automatically", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Print each crew's time card as soon as they finish", color = InkMuted, fontSize = 12.sp)
+                    }
+                    Switch(checked = autoPrint, onCheckedChange = { autoPrint = it },
+                           colors = SwitchDefaults.colors(checkedTrackColor = BrandBlue))
+                }
+
                 status?.let {
                     Text(it, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                          color = if (it.startsWith("Failed")) BrandRed else Ink)
@@ -144,7 +155,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
         },
         confirmButton = {
             Button(
-                onClick = { ThermalPrinter.save(context, s); onClose() },
+                onClick = { ThermalPrinter.save(context, s); PrintQueue.setAutoPrint(context, autoPrint); onClose() },
                 colors = ButtonDefaults.buttonColors(containerColor = BrandBlue)
             ) { Text("SAVE", fontWeight = FontWeight.ExtraBold) }
         },
