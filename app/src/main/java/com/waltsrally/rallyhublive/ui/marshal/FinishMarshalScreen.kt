@@ -92,7 +92,10 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     var queueVersion by remember { mutableIntStateOf(0) }
     val waiting = remember(sid, queueVersion) { PrintQueue.waiting(context, sid) }
     val printed = remember(sid, queueVersion) { PrintQueue.printed(context, sid) }
-    val readyCars = finishedCars.filter { it.carNumber in waiting }
+    val skipped = remember(sid, queueVersion) { PrintQueue.skipped(context, sid) }
+    // Every car with a time whose card hasn't been printed on this terminal yet,
+    // wherever it was timed (this terminal, another phone, the dashboard).
+    val readyCars = finishedCars.filter { it.carNumber !in printed && it.carNumber !in skipped }
 
     fun finishedHere(car: String) { PrintQueue.finishedHere(context, sid, car); queueVersion++ }
 
@@ -107,7 +110,8 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     // Auto-print (Admin › Printer): print each crew's card as soon as their time is in.
     LaunchedEffect(readyCars.map { it.carNumber + it.elapsedSeconds + it.isDnf }) {
         if (!PrintQueue.autoPrint(context)) return@LaunchedEffect
-        readyCars.firstOrNull { it.isDnf || it.elapsedSeconds != null }?.let { printCar(it) }
+        // Only crews finished on this terminal: never a burst of old cards when the app opens.
+        readyCars.firstOrNull { it.carNumber in waiting && (it.isDnf || it.elapsedSeconds != null) }?.let { printCar(it) }
     }
 
     fun printAll() {

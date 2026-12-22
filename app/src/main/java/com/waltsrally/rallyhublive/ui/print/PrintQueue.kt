@@ -20,11 +20,14 @@ object PrintQueue {
 
     fun waiting(c: Context, sectionId: Int): Set<String> = get(c, "waiting_$sectionId")
     fun printed(c: Context, sectionId: Int): Set<String> = get(c, "printed_$sectionId")
+    /** Cards the marshal chose not to print (✕). */
+    fun skipped(c: Context, sectionId: Int): Set<String> = get(c, "skipped_$sectionId")
 
     /** Printed (or skipped): off the waiting list, marked as printed. */
     fun done(c: Context, sectionId: Int, car: String, printed: Boolean = true) {
         put(c, "waiting_$sectionId", get(c, "waiting_$sectionId") - car)
         if (printed) put(c, "printed_$sectionId", get(c, "printed_$sectionId") + car)
+        else put(c, "skipped_$sectionId", get(c, "skipped_$sectionId") + car)
     }
 
     fun autoPrint(c: Context): Boolean = prefs(c).getBoolean("auto", false)

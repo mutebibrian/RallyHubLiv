@@ -42,7 +42,11 @@ fun AdminScreen(vm: MarshalViewModel) {
             modifier            = Modifier.fillMaxSize()
         ) {
             item {
-                ScreenHeader(title = "Admin", subtitle = "Set or override start times")
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val version = remember {
+                    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+                }
+                ScreenHeader(title = "Admin", subtitle = "Set or override start times · app v$version")
             }
             item { PrinterCard() }
             item {

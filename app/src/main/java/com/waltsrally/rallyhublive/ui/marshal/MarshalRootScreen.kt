@@ -36,7 +36,10 @@ private val MARSHAL_TABS = listOf(
 fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val vm = remember { MarshalViewModel(appContext) }
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    // Opens on the tab used last (a finish terminal reopens on Finish)
+    val tabPrefs = remember { appContext.getSharedPreferences("rhl_ui", android.content.Context.MODE_PRIVATE) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(tabPrefs.getInt("marshal_tab", 0)) }
+    LaunchedEffect(selectedTab) { tabPrefs.edit().putInt("marshal_tab", selectedTab).apply() }
 
     val error by vm.error.collectAsState()
     val toast by vm.toastMessage.collectAsState()
