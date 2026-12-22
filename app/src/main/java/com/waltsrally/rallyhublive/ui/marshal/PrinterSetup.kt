@@ -120,7 +120,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                     Text("Speed (baud)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(115200, 9600, 19200, 38400, 57600).forEach { b ->
-                            Pill(if (b >= 1000) "${b / 1000}k" else "$b", s.baud == b) { s = s.copy(baud = b) }
+                            Pill(if (b == 9600) "9600" else "${b / 1000}k", s.baud == b) { s = s.copy(baud = b) }
                         }
                     }
                     Text("AP02 terminals: try ttyMT1 at 115k first, then the other ports and 9600. " +
