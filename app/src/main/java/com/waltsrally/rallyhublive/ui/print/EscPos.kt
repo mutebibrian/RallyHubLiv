@@ -62,26 +62,24 @@ class EscPos(val cols: Int, private val dots: Int) {
         }
         val bytesPerRow = w / 8
         val row = IntArray(w)
-        // Sent in bands of 24 dot rows: small printers have tiny buffers and no flow control,
-        // and one large image overflows them (the text after it comes out garbled).
-        var y0 = 0
-        while (y0 < h) {
-            val band = minOf(24, h - y0)
-            raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, band and 0xFF, band shr 8)
-            for (y in y0 until y0 + band) {
-                scaled.getPixels(row, 0, w, 0, y, w, 1)
-                for (bx in 0 until bytesPerRow) {
-                    var byte = 0
-                    for (bit in 0 until 8) {
-                        val c = row[bx * 8 + bit]
-                        val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-                        if (Color.alpha(c) > 128 && lum < 140) byte = byte or (0x80 shr bit)
-                    }
-                    out.write(byte)
+        // One block (the AP02 draws split images wrongly).
+        raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, h and 0xFF, h shr 8)
+        for (y in 0 until h) {
+            scaled.getPixels(row, 0, w, 0, y, w, 1)
+            for (bx in 0 until bytesPerRow) {
+                var byte = 0
+                for (bit in 0 until 8) {
+                    val c = row[bx * 8 + bit]
+                    val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+                    if (Color.alpha(c) > 128 && lum < 140) byte = byte or (0x80 shr bit)
                 }
+                out.write(byte)
             }
-            y0 += band
         }
+        // Then a pause while the printer draws it: the AP02 has no flow control and garbles
+        // text that arrives while it is still printing the picture. NUL bytes are ignored by
+        // ESC/POS printers, and at the paced send rate these take about a second to send.
+        repeat(2000) { out.write(0) }
         scaled.recycle()
     }
 
@@ -111,8 +109,8 @@ object ReceiptLayouts {
 
     private fun EscPos.header(context: Context, title: String) {
         center()
-        // Text, not the logo picture: the AP02's printer garbles the lines after an image.
-        bold(true).size(2).line("RALLY HUB").size(1).line(title).bold(false)
+        logo(context)?.let { image(it, widthDots = (cols * 12 * 0.7).toInt()) }
+        bold(true); line(title); bold(false)
     }
 
     /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */
