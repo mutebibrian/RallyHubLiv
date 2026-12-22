@@ -186,6 +186,26 @@ object ThermalPrinter {
             }
         }
         if (!any) sb.append("  none found\n")
+        // Printer power switches (the maker's app may turn the printer on before printing)
+        sb.append("\nPrinter power / control files:\n")
+        val found = mutableListOf<File>()
+        val pattern = Regex("print|prt|pos_|gpio_ctrl|power_ctrl|psam")
+        fun walk(dir: File, depth: Int, maxDepth: Int) {
+            if (depth > maxDepth || found.size > 25) return
+            dir.listFiles()?.forEach { f ->
+                val n = f.name.lowercase()
+                if (n.all { it.isDigit() }) return@forEach                // /proc/<pid>
+                if (pattern.containsMatchIn(n)) found += f
+                val isLink = runCatching { f.canonicalPath != f.absolutePath }.getOrDefault(true)
+                if (f.isDirectory && !isLink) walk(f, depth + 1, maxDepth)
+            }
+        }
+        listOf("/sys/class" to 2, "/sys/devices/platform" to 3, "/proc" to 1, "/dev" to 1)
+            .forEach { (d, max) -> runCatching { walk(File(d), 0, max) } }
+        if (found.isEmpty()) sb.append("  none found\n")
+        found.distinct().forEach { f ->
+            sb.append("  ${f.path}  ${if (f.canWrite()) "writable" else if (f.canRead()) "read-only" else "locked"}\n")
+        }
         return sb.toString()
     }
 

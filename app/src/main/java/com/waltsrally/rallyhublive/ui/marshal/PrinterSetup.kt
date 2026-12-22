@@ -140,7 +140,14 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Find printer (try every port)", color = BrandBlue, fontWeight = FontWeight.Bold) }
                     OutlinedButton(
-                        onClick = { status = ThermalPrinter.deviceReport(context) },
+                        onClick = {
+                            status = "Checking…"
+                            scope.launch {
+                                status = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    ThermalPrinter.deviceReport(context)
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Device check", color = BrandBlue, fontWeight = FontWeight.Bold) }
                     Text("AP02 terminals: try ttyMT1 at 115k first, then the other ports and 9600. " +
