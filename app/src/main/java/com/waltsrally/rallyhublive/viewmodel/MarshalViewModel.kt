@@ -129,6 +129,7 @@ class MarshalViewModel(context: Context) : ViewModel() {
 
     fun selectSection(section: RhlSection) {
         _selectedSection.value = section
+        _results.value = emptyList()
         loadAllCars()
     }
 
@@ -415,6 +416,7 @@ class MarshalViewModel(context: Context) : ViewModel() {
                 }
                 _pollCountdown.value = 0
                 loadAllCars()
+                loadResults()   // times recorded elsewhere (other phone, dashboard) become printable here
                 delay(100) // brief pause before resetting
                 _pollCountdown.value = 10
             }
@@ -437,9 +439,9 @@ class MarshalViewModel(context: Context) : ViewModel() {
             try {
                 val resp = RetrofitClient.api.getResults(sectionId = sid)
                 // server returns {times:[...]} for recent_times endpoint
-                _results.value = (resp.times ?: resp.results).orEmpty()
+                if (_selectedSection.value?.id == sid) _results.value = (resp.times ?: resp.results).orEmpty()
             } catch (e: Exception) {
-                _error.value = e.message
+                // Background refresh: keep the last results (no signal is shown by the banner)
             }
         }
     }

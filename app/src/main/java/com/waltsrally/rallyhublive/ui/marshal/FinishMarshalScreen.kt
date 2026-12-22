@@ -47,8 +47,39 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     val pollCountdown   by vm.pollCountdown.collectAsState()
     val flashedCar      by vm.flashedCar.collectAsState()
 
+    val allCars         by vm.cars.collectAsState()
+    val results         by vm.results.collectAsState()
+
     val inTransitCars = startedCars.filter { !it.hasFinished }
-    val finishedCars  = startedCars.filter { it.hasFinished }
+    // Every car with a time on this stage: also ones finished without a recorded start, and ones
+    // timed on another phone or the dashboard that only show up in the stage results.
+    val finishedCars = remember(startedCars, allCars, results, selectedSection) {
+        val fromCars = (startedCars + allCars).filter { it.hasFinished }.distinctBy { it.carNumber }
+        val known = fromCars.map { it.carNumber }.toSet()
+        val fromResults = results
+            .filter { r ->
+                val car = r.carNumber
+                car != null && car !in known &&
+                    (r.sectionCode == null || r.sectionCode == selectedSection?.sectionCode) &&
+                    (r.isDnf == 1 || r.elapsedSeconds != null || r.elapsedMs != null || r.finishTime != null || r.ffTime != null)
+            }
+            .distinctBy { it.carNumber }
+            .map { r ->
+                val listed = allCars.firstOrNull { it.carNumber == r.carNumber }
+                CarEntry(
+                    carNumber      = r.carNumber!!,
+                    driverName     = listed?.driverName ?: r.driverName.orEmpty(),
+                    coDriverName   = listed?.coDriverName ?: r.coDriverName.orEmpty(),
+                    carClass       = listed?.carClass.orEmpty(),
+                    startTime      = r.startTime ?: listed?.startTime,
+                    ffId           = "result",
+                    elapsedSeconds = r.elapsedSeconds ?: r.elapsedMs?.let { (it / 1000.0).toString() },
+                    isDnfRaw       = if (r.isDnf == 1) "1" else null
+                )
+            }
+        fromCars + fromResults
+    }
+    var showFindCar by remember { mutableStateOf(false) }
 
     var showSectionPicker by remember { mutableStateOf(false) }
     var finishedExpanded  by remember { mutableStateOf(true) }
@@ -93,6 +124,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     LaunchedEffect(selectedSection) {
         if (selectedSection != null) {
             vm.loadAllCars()
+            vm.loadResults()
             vm.startFinishPolling()
         }
     }
@@ -119,6 +151,18 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
             ) {
                 StatTile("In transit", "${inTransitCars.size}", Success, Modifier.weight(1f))
                 StatTile("Finished", "${finishedCars.size}", BrandBlue, Modifier.weight(1f))
+            }
+
+            // Any crew's card, by car number (e.g. a car timed on another phone)
+            OutlinedButton(
+                onClick  = { showFindCar = true },
+                shape    = RoundedCornerShape(10.dp),
+                border   = BorderStroke(1.dp, BrandBlue),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
+            ) {
+                Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Print a car's time card by number", color = BrandBlue, fontWeight = FontWeight.Bold)
             }
 
             // ── Body ───────────────────────────────────────────────────────────
@@ -216,6 +260,23 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                 }
             }
         }
+    }
+
+    if (showFindCar) {
+        FindCarDialog(
+            stage     = selectedSection?.sectionCode ?: "this stage",
+            onDismiss = { showFindCar = false },
+            lookup    = { number ->
+                val n = number.trim().removePrefix("#").uppercase()
+                val timed = finishedCars.firstOrNull { it.carNumber.uppercase() == n }
+                when {
+                    timed != null -> { printCar(timed); null }
+                    allCars.any { it.carNumber.uppercase() == n } ->
+                        "Car #$n has no finish time on ${selectedSection?.sectionCode ?: "this stage"} yet."
+                    else -> "Car #$n isn't on ${selectedSection?.sectionCode ?: "this stage"}. Check the stage selected at the top."
+                }
+            }
+        )
     }
 
     // ── Section picker dialog ─────────────────────────────────────────────────
@@ -475,4 +536,40 @@ fun FinishedCarRow(car: CarEntry, printed: Boolean = false, onPrint: () -> Unit)
             )
         }
     }
+}
+
+/** Type a car number; prints its time card, or says why it can't. */
+@Composable
+private fun FindCarDialog(stage: String, onDismiss: () -> Unit, lookup: (String) -> String?) {
+    var number by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor   = CardBg,
+        tonalElevation   = 0.dp,
+        title = { Text("Print time card · $stage", fontWeight = FontWeight.ExtraBold) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = number,
+                    onValueChange = { number = it.take(6); message = null },
+                    label = { Text("Car number") },
+                    singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                message?.let { Text(it, color = BrandRed, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { val m = lookup(number); if (m == null) onDismiss() else message = m },
+                enabled = number.isNotBlank(),
+                colors  = ButtonDefaults.buttonColors(containerColor = BrandBlue)
+            ) { Text("PRINT", fontWeight = FontWeight.ExtraBold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = InkMuted) } }
+    )
 }
