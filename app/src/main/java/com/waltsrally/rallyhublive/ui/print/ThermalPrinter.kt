@@ -97,32 +97,51 @@ object ThermalPrinter {
     suspend fun send(context: Context, s: Settings, data: ByteArray) = withContext(Dispatchers.IO) {
         lock.withLock {
             when (s.mode) {
-                Mode.SERIAL    -> sendSerial(s, data)
+                Mode.SERIAL    -> sendSerial(context, s, data)
                 Mode.BLUETOOTH -> sendBluetooth(s, data)
                 Mode.SYSTEM    -> error("Direct printing is off")
             }
         }
     }
 
-    private suspend fun sendSerial(s: Settings, data: ByteArray) {
+    private suspend fun sendSerial(context: Context, s: Settings, data: ByteArray) {
         val f = File(s.serialPath)
         if (!f.exists()) throw IOException("${s.serialPath} not found on this device")
         // Never ask for root: a port the app can't open is simply not usable.
         if (!canOpen(s.serialPath)) throw IOException("No permission to use ${s.serialPath}")
+        powerOn(context)
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
-            // Small chunks, paced to the printer: these printers have tiny buffers and no flow
-            // control, so data sent faster than it prints is lost or garbled.
-            out.write(data.copyOfRange(0, minOf(2, data.size))); out.flush()   // ESC @ reset
-            delay(120)
-            data.copyOfRange(minOf(2, data.size), data.size).toList().chunked(96).forEach { chunk ->
-                out.write(chunk.toByteArray()); out.flush()
-                delay(45)                              // ~2 KB/s: slower than the print head
+            // As the maker's library (ComDriver.write): 1024-byte writes, no pauses.
+            var i = 0
+            while (i < data.size) {
+                val n = minOf(1024, data.size - i)
+                out.write(data, i, n); i += n
             }
-            delay(800)
+            out.flush()
+            // Let the port finish sending before it is closed (10 bits per byte), plus a margin.
+            delay(data.size * 10_000L / s.baud + 500)
         } finally {
             port.tryClose()
+        }
+    }
+
+    private var poweredOn = false
+
+    /**
+     * Switches the built-in printer on, as the maker's PrinterExample does when you tap Connect
+     * (PrinterPowerUtil: system service "sinfone_sdk", setIo(13, 1, 1)). Does nothing on
+     * terminals without that service.
+     */
+    private suspend fun powerOn(context: Context) {
+        if (poweredOn) return
+        runCatching {
+            val sdk = context.applicationContext.getSystemService("sinfone_sdk") ?: return
+            sdk.javaClass.getMethod("setIo", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                                    Int::class.javaPrimitiveType).invoke(sdk, 13, 1, 1)
+            poweredOn = true
+            delay(500)                                  // give the printer time to start
         }
     }
 
@@ -151,14 +170,14 @@ object ThermalPrinter {
      * Tries every serial port the app may open at the usual speeds, printing one short
      * labelled line each, so the paper shows which port/speed works. Returns what it tried.
      */
-    suspend fun scanSerial(onProgress: (String) -> Unit): List<String> = withContext(Dispatchers.IO) {
+    suspend fun scanSerial(context: Context, onProgress: (String) -> Unit): List<String> = withContext(Dispatchers.IO) {
         val tried = mutableListOf<String>()
         for (path in serialPorts()) {
             if (!canOpen(path)) { tried += "$path: locked"; continue }
             for (baud in listOf(115200, 9600, 38400, 19200, 57600)) {
                 withContext(Dispatchers.Main) { onProgress("Trying $path @ $baud…") }
                 val bytes = EscPos(32, 384).line("RallyHub test: $path $baud").feed(2).bytes()
-                tried += runCatching { sendSerial(Settings(Mode.SERIAL, path, baud), bytes); "$path @ $baud: sent" }
+                tried += runCatching { sendSerial(context, Settings(Mode.SERIAL, path, baud), bytes); "$path @ $baud: sent" }
                     .getOrElse { "$path @ $baud: ${it.message}" }
                 delay(400)
             }

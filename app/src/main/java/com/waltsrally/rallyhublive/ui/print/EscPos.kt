@@ -62,12 +62,14 @@ class EscPos(val cols: Int, private val dots: Int) {
         }
         val bytesPerRow = w / 8
         val row = IntArray(w)
-        // Sent in bands of 24 dot rows: small printers have tiny buffers and no flow control,
-        // and one large image overflows them (the text after it comes out garbled).
+        // Exactly as the AP02 maker's printer library does it (PrinterExample, EscCmd):
+        // strips of 30 rows, each "GS v 0" strip followed by a line feed, then LF CR at the end.
+        // Without the line feed this printer leaves the picture unfinished and prints the next
+        // line of text on top of the one after it.
         var y0 = 0
         while (y0 < h) {
-            val band = minOf(24, h - y0)
-            raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, band and 0xFF, band shr 8)
+            val band = minOf(30, h - y0)
+            raw(0x1D, 0x76, 0x30, 0, bytesPerRow and 0xFF, bytesPerRow shr 8, band, 0)
             for (y in y0 until y0 + band) {
                 scaled.getPixels(row, 0, w, 0, y, w, 1)
                 for (bx in 0 until bytesPerRow) {
@@ -80,8 +82,10 @@ class EscPos(val cols: Int, private val dots: Int) {
                     out.write(byte)
                 }
             }
+            raw(0x0A)
             y0 += band
         }
+        raw(0x0A, 0x0D)
         scaled.recycle()
     }
 
@@ -112,7 +116,8 @@ object ReceiptLayouts {
     private fun EscPos.header(context: Context, title: String) {
         center()
         // Text, not the logo picture: the AP02's printer garbles the lines after an image.
-        bold(true).size(2).line("RALLY HUB").size(1).line(title).bold(false)
+        logo(context)?.let { image(it, widthDots = (cols * 12 * 0.7).toInt()) }
+        bold(true); line(title); bold(false)
     }
 
     /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */
@@ -121,6 +126,13 @@ object ReceiptLayouts {
 
     /** One copy: the marshal's (signed by the crew) or the driver's (signed by the marshal). */
     fun slipCopy(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int, marshalCopy: Boolean): ByteArray {
+        // The official card design, drawn as a picture.
+        val card = SlipImage.render(context, s, marshalCopy, dots)
+        return EscPos(cols, dots).center().image(card).also { card.recycle() }.left().finish().bytes()
+    }
+
+    /** The same copy in plain text (kept as a fallback). */
+    fun slipCopyText(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int, marshalCopy: Boolean): ByteArray {
         val p = EscPos(cols, dots)
         val status = when {
             s.isDnf       -> "DID NOT FINISH"

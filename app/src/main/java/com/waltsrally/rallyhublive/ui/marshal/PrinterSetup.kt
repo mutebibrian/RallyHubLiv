@@ -130,7 +130,7 @@ fun PrinterSetupDialog(onClose: () -> Unit) {
                         onClick = {
                             busy = true
                             scope.launch {
-                                val tried = ThermalPrinter.scanSerial { status = it }
+                                val tried = ThermalPrinter.scanSerial(context) { status = it }
                                 status = "Tried:\n" + tried.joinToString("\n") +
                                     "\n\nIf a test line printed, select that port and speed, then SAVE. " +
                                     "If all are LOCKED or nothing printed, tap Device check and send me a photo."
