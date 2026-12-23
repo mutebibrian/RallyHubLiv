@@ -109,7 +109,7 @@ object ThermalPrinter {
         if (!f.exists()) throw IOException("${s.serialPath} not found on this device")
         // Never ask for root: a port the app can't open is simply not usable.
         if (!canOpen(s.serialPath)) throw IOException("No permission to use ${s.serialPath}")
-        powerCycle(context)
+        powerOn(context)
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
@@ -132,16 +132,12 @@ object ThermalPrinter {
      *    (30-row strips, each followed by LF);
      *  - text sent straight after a picture is lost while the picture prints
      *    (only the last few lines survived), so the picture gets time to print first;
-     *  - text sent faster than the paper moves piles up and is then lost on a full card,
-     *    so it goes line by line, LINE_MS per printed line (more for big text).
+     *  - text prints perfectly when paced: 96 bytes every 45 ms (v1.13).
      */
-    private const val LINE_MS = 100L
-
     internal fun serialPlan(data: ByteArray): List<Pair<ByteArray, Long>> {
         fun imageAt(i: Int) = i + 8 <= data.size && data[i] == 0x1D.toByte() &&
             data[i + 1] == 0x76.toByte() && data[i + 2] == 0x30.toByte()
         val plan = mutableListOf<Pair<ByteArray, Long>>()
-        var textHeight = 1
         var i = 0
         while (i < data.size) {
             if (imageAt(i)) {
@@ -154,46 +150,29 @@ object ThermalPrinter {
                 }
                 plan += data.copyOfRange(start, i) to 1500L    // let the picture print
             } else {
-                // Text: one printed line at a time, with time for the paper to move before the
-                // next one, so the printer never falls behind (it has no flow control and drops
-                // what it can't hold). Bigger text takes longer: GS ! sets the height.
                 val start = i
-                var lines = 0
-                while (i < data.size && !imageAt(i) && lines == 0) {
-                    val b = data[i].toInt() and 0xFF
-                    when {
-                        b == 0x1D && i + 2 < data.size && data[i + 1] == 0x21.toByte() -> {
-                            textHeight = (data[i + 2].toInt() and 0x0F) + 1; i += 3
-                        }
-                        b == 0x1B && i + 2 < data.size && data[i + 1] == 0x64.toByte() -> {   // ESC d n: feed n lines
-                            lines = (data[i + 2].toInt() and 0xFF).coerceAtLeast(1); i += 3
-                        }
-                        b == 0x0A -> { lines = textHeight; i++ }
-                        else -> i++
-                    }
-                }
-                plan += data.copyOfRange(start, i) to (if (lines > 0) lines * LINE_MS else 20L)
+                while (i < data.size && i - start < 96 && !imageAt(i)) i++
+                plan += data.copyOfRange(start, i) to 45L
             }
         }
         return plan
     }
 
+    private var poweredOn = false
+
     /**
-     * Switches the built-in printer off and on again before each receipt, as the maker's
-     * PrinterExample does on Disconnect / Connect (PrinterPowerUtil: system service
-     * "sinfone_sdk", setIo(13, 1, 0 / 1)). A fresh start clears any setting the printer was
-     * left in, including ones a reset command doesn't clear (print width, character mode).
-     * Does nothing on terminals without that service.
+     * Switches the built-in printer on, as the maker's PrinterExample does when you tap Connect
+     * (PrinterPowerUtil: system service "sinfone_sdk", setIo(13, 1, 1)). Does nothing on
+     * terminals without that service.
      */
-    private suspend fun powerCycle(context: Context) {
+    private suspend fun powerOn(context: Context) {
+        if (poweredOn) return
         runCatching {
             val sdk = context.applicationContext.getSystemService("sinfone_sdk") ?: return
-            val setIo = sdk.javaClass.getMethod("setIo", Int::class.javaPrimitiveType,
-                                                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            setIo.invoke(sdk, 13, 1, 0)
-            delay(300)
-            setIo.invoke(sdk, 13, 1, 1)
-            delay(800)                                  // give the printer time to start
+            sdk.javaClass.getMethod("setIo", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+                                    Int::class.javaPrimitiveType).invoke(sdk, 13, 1, 1)
+            poweredOn = true
+            delay(500)                                  // give the printer time to start
         }
     }
 
@@ -326,7 +305,8 @@ object ThermalPrinter {
         val app = context.applicationContext
         scope.launch {
             val msg = runCatching {
-                build(s).forEachIndexed { i, job -> if (i > 0) delay(2500); send(app, s, job) }
+                // The printer can only hold one copy: let the first finish printing before the next.
+                build(s).forEachIndexed { i, job -> if (i > 0) delay(7000); send(app, s, job) }
             }
                 .fold({ "Printing…" }, { "Printer error: ${it.message ?: it.javaClass.simpleName}. Check Admin › Printer." })
             Handler(Looper.getMainLooper()).post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }

@@ -19,15 +19,7 @@ class EscPos(val cols: Int, private val dots: Int) {
     private val out = ByteArrayOutputStream()
     private var scale = 1
 
-    init {
-        raw(0x1B, 0x40)                                       // ESC @  reset
-        raw(0x1C, 0x2E)                                       // FS .   leave Chinese character mode
-        raw(0x1B, 0x21, 0)                                    // ESC !  standard font
-        raw(0x1D, 0x21, 0)                                    // GS !   normal size
-        raw(0x1D, 0x4C, 0, 0)                                 // GS L   left margin 0
-        raw(0x1D, 0x57, dots and 0xFF, dots shr 8)            // GS W   full print width
-        raw(0x1B, 0x32)                                       // ESC 2  normal line spacing
-    }
+    init { raw(0x1B, 0x40) }                                  // ESC @  reset
 
     fun raw(vararg b: Int) = apply { b.forEach { out.write(it) } }
     fun center() = raw(0x1B, 0x61, 1)
@@ -108,7 +100,7 @@ class EscPos(val cols: Int, private val dots: Int) {
     }
 
     /** Feeds the paper past the tear bar (and cuts, on printers that have a cutter). */
-    fun finish() = apply { feed(4); raw(0x1D, 0x56, 0x42, 0) }
+    fun finish() = apply { feed(3); raw(0x1D, 0x56, 0x42, 0) }
 
     fun bytes(): ByteArray = out.toByteArray()
 
@@ -156,47 +148,34 @@ object ReceiptLayouts {
             else          -> "PROVISIONAL TIME"
         }
         val time = if (s.isDnf) "DNF" else s.elapsedSeconds?.let { ResultPrinter.formatElapsed(it) } ?: "-"
-        val dashed = "- ".repeat(cols / 2).trimEnd()
 
-        // Logo first, straight after the reset, exactly as on the test page that prints cleanly.
+        // Logo first, straight after the reset, as on the test page that prints cleanly.
         p.header(context, "")
-        // Copy banner between double lines. (White-on-black printing is not used: it is so dark
-        // that the AP02 printer slows down, its buffer overflows and the rest of the card is lost.)
-        p.line("=".repeat(cols))
+        // Compact: every line is paper, and the AP02 printer has to hold the whole copy.
         p.bold(true).size(2).line(if (marshalCopy) "MARSHAL COPY" else "DRIVER COPY").size(1)
-        p.line(if (marshalCopy) "RETAIN - HAND TO CLERK OF COURSE" else "KEEP AS PROOF OF YOUR STAGE TIME")
-        p.bold(false).line("=".repeat(cols))
-        p.bold(true).line("S T A G E   T I M E   C A R D").bold(false)
+        p.line(if (marshalCopy) "RETAIN - HAND TO CLERK OF COURSE" else "KEEP AS PROOF OF YOUR STAGE TIME").bold(false)
         p.line(listOfNotNull(s.sectionCode, s.sectionName.ifBlank { null },
                              s.distanceKm?.let { "%.2f km".format(Locale.US, it) }).joinToString(" - "))
-        p.line(dashed)
-        // Car
-        p.line("C A R")
-        p.bold(true).size(3).line("#${s.carNumber}").size(1).bold(false)
+        p.line("-".repeat(cols))
+        p.bold(true).size(2).line("CAR #${s.carNumber}").size(1).bold(false)
         p.left()
         p.pair("Driver", s.driver)
         p.pair("Co-driver", s.coDriver)
         p.pair("Class", s.carClass)
-        p.center().line(dashed).left()
-        // Times
         p.pair("Start", ResultPrinter.timePart(s.startTime))
         if (!s.isDnf) p.pair("Finish", ResultPrinter.timePart(s.finishTime))
-        p.center().line("S T A G E   T I M E")
-        p.bold(true).size(if (time.length <= cols / 3) 3 else 2).line(time).size(1).bold(false)
+        p.center().line("STAGE TIME")
+        p.bold(true).size(2).line(time).size(1).bold(false)
         p.left()
         s.avgSpeedKmh?.let { p.pair("Average speed", "%.1f km/h".format(Locale.US, it)) }
-        // Status in a frame
-        p.line("=".repeat(cols))
         p.center().bold(true).line(status).bold(false).left()
-        p.line("=".repeat(cols))
-        // Marshal and signatures
+        p.line("-".repeat(cols))
         p.pair("Marshal", s.marshalName)
         p.pair("Printed", ResultPrinter.printedAt())
-        if (marshalCopy) { p.feed(1); p.line("We accept the stage time shown above.") }
+        if (marshalCopy) p.line("We accept the time shown above.")
         val signers = if (marshalCopy) listOf("Driver signature", "Co-driver signature") else listOf("Marshal signature")
         signers.forEach { who -> p.feed(2); p.line("_".repeat(cols)); p.line(who) }
-        p.feed(1).center().line("Results are provisional until confirmed by the Clerk of the Course.")
-        p.line("RallyHub Live").left()
+        p.center().line("Subject to Clerk of Course").left()
         return p.finish().bytes()
     }
 
