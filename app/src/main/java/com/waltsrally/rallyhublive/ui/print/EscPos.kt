@@ -30,8 +30,6 @@ class EscPos(val cols: Int, private val dots: Int) {
         scale = n.coerceIn(1, 3)
         raw(0x1D, 0x21, when (scale) { 3 -> 0x22; 2 -> 0x11; else -> 0x00 })
     }
-    /** White text on black (GS B). */
-    fun reverse(on: Boolean) = raw(0x1D, 0x42, if (on) 1 else 0)
     /** A line filling the paper width, text centred (spaces included, so a reversed line is a full black bar). */
     fun bar(s: String) = apply {
         val width = cols / scale
@@ -129,7 +127,7 @@ object ReceiptLayouts {
         center()
         // Text, not the logo picture: the AP02's printer garbles the lines after an image.
         logo(context)?.let { image(it, widthDots = (cols * 12 * 0.7).toInt()) }
-        bold(true); line(title); bold(false)
+        if (title.isNotEmpty()) { bold(true); line(title); bold(false) }
     }
 
     /** Two copies: the marshal's (signed by the crew) and the crew's (signed by the marshal). */
@@ -152,14 +150,15 @@ object ReceiptLayouts {
         val time = if (s.isDnf) "DNF" else s.elapsedSeconds?.let { ResultPrinter.formatElapsed(it) } ?: "-"
         val dashed = "- ".repeat(cols / 2).trimEnd()
 
-        // Black banner
-        p.center().reverse(true).bold(true)
-        p.size(2).bar(if (marshalCopy) "MARSHAL COPY" else "DRIVER COPY")
-        p.size(1).bar(if (marshalCopy) "RETAIN - HAND TO CLERK OF COURSE" else "KEEP AS PROOF OF YOUR STAGE TIME")
-        p.bold(false).reverse(false)
-        p.feed(1)
-        // Logo, title, stage
-        p.header(context, "S T A G E   T I M E   C A R D")
+        // Logo first, straight after the reset, exactly as on the test page that prints cleanly.
+        p.header(context, "")
+        // Copy banner between double lines. (White-on-black printing is not used: it is so dark
+        // that the AP02 printer slows down, its buffer overflows and the rest of the card is lost.)
+        p.line("=".repeat(cols))
+        p.bold(true).size(2).line(if (marshalCopy) "MARSHAL COPY" else "DRIVER COPY").size(1)
+        p.line(if (marshalCopy) "RETAIN - HAND TO CLERK OF COURSE" else "KEEP AS PROOF OF YOUR STAGE TIME")
+        p.bold(false).line("=".repeat(cols))
+        p.bold(true).line("S T A G E   T I M E   C A R D").bold(false)
         p.line(listOfNotNull(s.sectionCode, s.sectionName.ifBlank { null },
                              s.distanceKm?.let { "%.2f km".format(Locale.US, it) }).joinToString(" - "))
         p.line(dashed)
