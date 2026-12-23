@@ -113,11 +113,9 @@ object ThermalPrinter {
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
-            // As the maker's library (ComDriver.write): 1024-byte writes, no pauses.
-            var i = 0
-            while (i < data.size) {
-                val n = minOf(1024, data.size - i)
-                out.write(data, i, n); i += n
+            for ((bytes, pause) in serialPlan(data)) {
+                out.write(bytes); out.flush()
+                if (pause > 0) delay(pause)
             }
             out.flush()
             // Let the port finish sending before it is closed (10 bits per byte), plus a margin.
@@ -125,6 +123,39 @@ object ThermalPrinter {
         } finally {
             port.tryClose()
         }
+    }
+
+    /**
+     * How a receipt goes to the AP02 printer, as pieces with a pause after each.
+     * What the printouts showed:
+     *  - a picture prints right when sent in one go, as the maker's library does
+     *    (30-row strips, each followed by LF);
+     *  - text sent straight after a picture is lost while the picture prints
+     *    (only the last few lines survived), so the picture gets time to print first;
+     *  - text prints perfectly when paced: 96 bytes every 45 ms (v1.13).
+     */
+    internal fun serialPlan(data: ByteArray): List<Pair<ByteArray, Long>> {
+        fun imageAt(i: Int) = i + 8 <= data.size && data[i] == 0x1D.toByte() &&
+            data[i + 1] == 0x76.toByte() && data[i + 2] == 0x30.toByte()
+        val plan = mutableListOf<Pair<ByteArray, Long>>()
+        var i = 0
+        while (i < data.size) {
+            if (imageAt(i)) {
+                val start = i
+                while (imageAt(i)) {                     // all strips of this picture, with their LFs
+                    val bytesPerRow = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
+                    val rows        = (data[i + 6].toInt() and 0xFF) or ((data[i + 7].toInt() and 0xFF) shl 8)
+                    i = minOf(data.size, i + 8 + bytesPerRow * rows)
+                    while (i < data.size && (data[i] == 0x0A.toByte() || data[i] == 0x0D.toByte())) i++
+                }
+                plan += data.copyOfRange(start, i) to 1500L    // let the picture print
+            } else {
+                val start = i
+                while (i < data.size && i - start < 96 && !imageAt(i)) i++
+                plan += data.copyOfRange(start, i) to 45L
+            }
+        }
+        return plan
     }
 
     private var poweredOn = false
