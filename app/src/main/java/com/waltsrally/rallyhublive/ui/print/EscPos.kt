@@ -19,7 +19,15 @@ class EscPos(val cols: Int, private val dots: Int) {
     private val out = ByteArrayOutputStream()
     private var scale = 1
 
-    init { raw(0x1B, 0x40) }                                  // ESC @  reset
+    init {
+        raw(0x1B, 0x40)                                       // ESC @  reset
+        raw(0x1C, 0x2E)                                       // FS .   leave Chinese character mode
+        raw(0x1B, 0x21, 0)                                    // ESC !  standard font
+        raw(0x1D, 0x21, 0)                                    // GS !   normal size
+        raw(0x1D, 0x4C, 0, 0)                                 // GS L   left margin 0
+        raw(0x1D, 0x57, dots and 0xFF, dots shr 8)            // GS W   full print width
+        raw(0x1B, 0x32)                                       // ESC 2  normal line spacing
+    }
 
     fun raw(vararg b: Int) = apply { b.forEach { out.write(it) } }
     fun center() = raw(0x1B, 0x61, 1)
@@ -181,7 +189,6 @@ object ReceiptLayouts {
         p.line("=".repeat(cols))
         p.center().bold(true).line(status).bold(false).left()
         p.line("=".repeat(cols))
-        p.center().line(dashed).left()
         // Marshal and signatures
         p.pair("Marshal", s.marshalName)
         p.pair("Printed", ResultPrinter.printedAt())

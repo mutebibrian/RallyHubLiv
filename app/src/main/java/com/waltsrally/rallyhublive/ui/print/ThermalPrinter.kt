@@ -109,7 +109,7 @@ object ThermalPrinter {
         if (!f.exists()) throw IOException("${s.serialPath} not found on this device")
         // Never ask for root: a port the app can't open is simply not usable.
         if (!canOpen(s.serialPath)) throw IOException("No permission to use ${s.serialPath}")
-        powerOn(context)
+        powerCycle(context)
         val port = SerialPort.newBuilder(f, s.baud).build()
         try {
             val out = port.outputStream
@@ -178,21 +178,22 @@ object ThermalPrinter {
         return plan
     }
 
-    private var poweredOn = false
-
     /**
-     * Switches the built-in printer on, as the maker's PrinterExample does when you tap Connect
-     * (PrinterPowerUtil: system service "sinfone_sdk", setIo(13, 1, 1)). Does nothing on
-     * terminals without that service.
+     * Switches the built-in printer off and on again before each receipt, as the maker's
+     * PrinterExample does on Disconnect / Connect (PrinterPowerUtil: system service
+     * "sinfone_sdk", setIo(13, 1, 0 / 1)). A fresh start clears any setting the printer was
+     * left in, including ones a reset command doesn't clear (print width, character mode).
+     * Does nothing on terminals without that service.
      */
-    private suspend fun powerOn(context: Context) {
-        if (poweredOn) return
+    private suspend fun powerCycle(context: Context) {
         runCatching {
             val sdk = context.applicationContext.getSystemService("sinfone_sdk") ?: return
-            sdk.javaClass.getMethod("setIo", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
-                                    Int::class.javaPrimitiveType).invoke(sdk, 13, 1, 1)
-            poweredOn = true
-            delay(500)                                  // give the printer time to start
+            val setIo = sdk.javaClass.getMethod("setIo", Int::class.javaPrimitiveType,
+                                                Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            setIo.invoke(sdk, 13, 1, 0)
+            delay(300)
+            setIo.invoke(sdk, 13, 1, 1)
+            delay(800)                                  // give the printer time to start
         }
     }
 
