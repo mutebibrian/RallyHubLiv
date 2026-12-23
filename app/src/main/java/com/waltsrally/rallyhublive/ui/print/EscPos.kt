@@ -26,7 +26,19 @@ class EscPos(val cols: Int, private val dots: Int) {
     fun left()   = raw(0x1B, 0x61, 0)
     fun bold(on: Boolean) = raw(0x1B, 0x45, if (on) 1 else 0)
     /** 1 = normal, 2 = double width and height. */
-    fun size(n: Int) = apply { scale = if (n >= 2) 2 else 1; raw(0x1D, 0x21, if (n >= 2) 0x11 else 0x00) }
+    fun size(n: Int) = apply {
+        scale = n.coerceIn(1, 3)
+        raw(0x1D, 0x21, when (scale) { 3 -> 0x22; 2 -> 0x11; else -> 0x00 })
+    }
+    /** White text on black (GS B). */
+    fun reverse(on: Boolean) = raw(0x1D, 0x42, if (on) 1 else 0)
+    /** A line filling the paper width, text centred (spaces included, so a reversed line is a full black bar). */
+    fun bar(s: String) = apply {
+        val width = cols / scale
+        val t = ascii(s).take(width)
+        val left = (width - t.length) / 2
+        text(" ".repeat(left) + t + " ".repeat(width - left - t.length) + "\n")
+    }
     fun feed(lines: Int = 1) = raw(0x1B, 0x64, lines.coerceIn(0, 255))
 
     fun text(s: String) = apply { out.write(ascii(s).toByteArray(Charsets.US_ASCII)) }
@@ -125,14 +137,12 @@ object ReceiptLayouts {
         slipCopy(context, s, cols, dots, marshalCopy = true) + slipCopy(context, s, cols, dots, marshalCopy = false)
 
     /** One copy: the marshal's (signed by the crew) or the driver's (signed by the marshal). */
+    /**
+     * One copy of the time card, laid out like the official card. Only the logo is a picture
+     * (the printer has no flow control and loses large pictures); everything else uses the
+     * printer's own font, which prints reliably.
+     */
     fun slipCopy(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int, marshalCopy: Boolean): ByteArray {
-        // The official card design, drawn as a picture.
-        val card = SlipImage.render(context, s, marshalCopy, dots)
-        return EscPos(cols, dots).center().image(card).also { card.recycle() }.left().finish().bytes()
-    }
-
-    /** The same copy in plain text (kept as a fallback). */
-    fun slipCopyText(context: Context, s: ResultPrinter.Slip, cols: Int, dots: Int, marshalCopy: Boolean): ByteArray {
         val p = EscPos(cols, dots)
         val status = when {
             s.isDnf       -> "DID NOT FINISH"
@@ -140,36 +150,47 @@ object ReceiptLayouts {
             else          -> "PROVISIONAL TIME"
         }
         val time = if (s.isDnf) "DNF" else s.elapsedSeconds?.let { ResultPrinter.formatElapsed(it) } ?: "-"
-        val printed = ResultPrinter.printedAt()
+        val dashed = "- ".repeat(cols / 2).trimEnd()
 
-        fun copy(banner: String, sub: String, sign: List<String>, accept: Boolean) {
-            p.center().bold(true).size(2).line(banner).size(1).bold(false).line(sub)
-            p.header(context, "STAGE TIME CARD")
-            p.line(listOfNotNull(s.sectionCode, s.sectionName.ifBlank { null }).joinToString(" "))
-            s.distanceKm?.let { p.line("%.2f km".format(Locale.US, it)) }
-            p.left().rule()
-            p.center().line("CAR").bold(true).size(2).line("#${s.carNumber}").size(1).bold(false)
-            p.left()
-            p.pair("Driver", s.driver)
-            p.pair("Co-driver", s.coDriver)
-            p.pair("Class", s.carClass)
-            p.rule()
-            p.pair("Start", ResultPrinter.timePart(s.startTime))
-            p.pair("Finish", if (s.isDnf) "-" else ResultPrinter.timePart(s.finishTime))
-            p.center().line("STAGE TIME").bold(true).size(2).line(time).size(1).bold(false).left()
-            s.avgSpeedKmh?.let { p.pair("Average speed", "%.1f km/h".format(Locale.US, it)) }
-            p.center().bold(true).line(status).bold(false).left()
-            p.rule()
-            p.pair("Marshal", s.marshalName)
-            p.pair("Printed", printed)
-            if (accept) { p.feed(1); p.line("We accept the stage time shown above.") }
-            sign.forEach { who -> p.feed(2); p.line("_".repeat(cols)); p.line(who) }
-            p.feed(1).center().line("Provisional until confirmed by").line("the Clerk of the Course").left()
-        }
-
-        if (marshalCopy) copy("MARSHAL COPY", "Retain - hand to Clerk of the Course",
-                              listOf("Driver signature", "Co-driver signature"), accept = true)
-        else copy("DRIVER COPY", "Keep as proof of your stage time", listOf("Marshal signature"), accept = false)
+        // Black banner
+        p.center().reverse(true).bold(true)
+        p.size(2).bar(if (marshalCopy) "MARSHAL COPY" else "DRIVER COPY")
+        p.size(1).bar(if (marshalCopy) "RETAIN - HAND TO CLERK OF COURSE" else "KEEP AS PROOF OF YOUR STAGE TIME")
+        p.bold(false).reverse(false)
+        p.feed(1)
+        // Logo, title, stage
+        p.header(context, "S T A G E   T I M E   C A R D")
+        p.line(listOfNotNull(s.sectionCode, s.sectionName.ifBlank { null },
+                             s.distanceKm?.let { "%.2f km".format(Locale.US, it) }).joinToString(" - "))
+        p.line(dashed)
+        // Car
+        p.line("C A R")
+        p.bold(true).size(3).line("#${s.carNumber}").size(1).bold(false)
+        p.left()
+        p.pair("Driver", s.driver)
+        p.pair("Co-driver", s.coDriver)
+        p.pair("Class", s.carClass)
+        p.center().line(dashed).left()
+        // Times
+        p.pair("Start", ResultPrinter.timePart(s.startTime))
+        if (!s.isDnf) p.pair("Finish", ResultPrinter.timePart(s.finishTime))
+        p.center().line("S T A G E   T I M E")
+        p.bold(true).size(if (time.length <= cols / 3) 3 else 2).line(time).size(1).bold(false)
+        p.left()
+        s.avgSpeedKmh?.let { p.pair("Average speed", "%.1f km/h".format(Locale.US, it)) }
+        // Status in a frame
+        p.line("=".repeat(cols))
+        p.center().bold(true).line(status).bold(false).left()
+        p.line("=".repeat(cols))
+        p.center().line(dashed).left()
+        // Marshal and signatures
+        p.pair("Marshal", s.marshalName)
+        p.pair("Printed", ResultPrinter.printedAt())
+        if (marshalCopy) { p.feed(1); p.line("We accept the stage time shown above.") }
+        val signers = if (marshalCopy) listOf("Driver signature", "Co-driver signature") else listOf("Marshal signature")
+        signers.forEach { who -> p.feed(2); p.line("_".repeat(cols)); p.line(who) }
+        p.feed(1).center().line("Results are provisional until confirmed by the Clerk of the Course.")
+        p.line("RallyHub Live").left()
         return p.finish().bytes()
     }
 
