@@ -12,8 +12,8 @@ android {
         applicationId = "com.waltsrally.rallyhublive"
         minSdk = 23   // Android 6.0: AP02 POS terminals with built-in printer
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.17"
+        versionCode = 18
+        versionName = "1.18"
         multiDexEnabled = true
     }
 

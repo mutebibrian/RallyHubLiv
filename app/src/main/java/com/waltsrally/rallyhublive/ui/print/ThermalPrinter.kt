@@ -132,12 +132,16 @@ object ThermalPrinter {
      *    (30-row strips, each followed by LF);
      *  - text sent straight after a picture is lost while the picture prints
      *    (only the last few lines survived), so the picture gets time to print first;
-     *  - text prints perfectly when paced: 96 bytes every 45 ms (v1.13).
+     *  - text sent faster than the paper moves piles up and is then lost on a full card,
+     *    so it goes line by line, LINE_MS per printed line (more for big text).
      */
+    private const val LINE_MS = 100L
+
     internal fun serialPlan(data: ByteArray): List<Pair<ByteArray, Long>> {
         fun imageAt(i: Int) = i + 8 <= data.size && data[i] == 0x1D.toByte() &&
             data[i + 1] == 0x76.toByte() && data[i + 2] == 0x30.toByte()
         val plan = mutableListOf<Pair<ByteArray, Long>>()
+        var textHeight = 1
         var i = 0
         while (i < data.size) {
             if (imageAt(i)) {
@@ -150,9 +154,25 @@ object ThermalPrinter {
                 }
                 plan += data.copyOfRange(start, i) to 1500L    // let the picture print
             } else {
+                // Text: one printed line at a time, with time for the paper to move before the
+                // next one, so the printer never falls behind (it has no flow control and drops
+                // what it can't hold). Bigger text takes longer: GS ! sets the height.
                 val start = i
-                while (i < data.size && i - start < 96 && !imageAt(i)) i++
-                plan += data.copyOfRange(start, i) to 45L
+                var lines = 0
+                while (i < data.size && !imageAt(i) && lines == 0) {
+                    val b = data[i].toInt() and 0xFF
+                    when {
+                        b == 0x1D && i + 2 < data.size && data[i + 1] == 0x21.toByte() -> {
+                            textHeight = (data[i + 2].toInt() and 0x0F) + 1; i += 3
+                        }
+                        b == 0x1B && i + 2 < data.size && data[i + 1] == 0x64.toByte() -> {   // ESC d n: feed n lines
+                            lines = (data[i + 2].toInt() and 0xFF).coerceAtLeast(1); i += 3
+                        }
+                        b == 0x0A -> { lines = textHeight; i++ }
+                        else -> i++
+                    }
+                }
+                plan += data.copyOfRange(start, i) to (if (lines > 0) lines * LINE_MS else 20L)
             }
         }
         return plan
