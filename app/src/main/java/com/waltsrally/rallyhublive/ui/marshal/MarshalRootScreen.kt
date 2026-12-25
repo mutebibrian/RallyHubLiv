@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import com.waltsrally.rallyhublive.ui.print.PrintIcon
+import com.waltsrally.rallyhublive.ui.print.PrintQueue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,7 +24,7 @@ import com.waltsrally.rallyhublive.ui.theme.*
 import com.waltsrally.rallyhublive.viewmodel.AuthViewModel
 import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
 
-private data class NavItem(val label: String, val icon: ImageVector)
+private data class NavItem(val label: String, val icon: ImageVector, val screen: Int = -1)
 
 private val MARSHAL_TABS = listOf(
     NavItem("Start",    Icons.Default.PlayArrow),
@@ -38,8 +40,17 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
     val vm = remember { MarshalViewModel(appContext) }
     // Opens on the tab used last (a finish terminal reopens on Finish)
     val tabPrefs = remember { appContext.getSharedPreferences("rhl_ui", android.content.Context.MODE_PRIVATE) }
-    var selectedTab by rememberSaveable { mutableIntStateOf(tabPrefs.getInt("marshal_tab", 0)) }
-    LaunchedEffect(selectedTab) { tabPrefs.edit().putInt("marshal_tab", selectedTab).apply() }
+    var selectedScreen by rememberSaveable { mutableIntStateOf(tabPrefs.getInt("marshal_tab", 0)) }
+    LaunchedEffect(selectedScreen) { tabPrefs.edit().putInt("marshal_tab", selectedScreen).apply() }
+    // POS print station: no starting or finishing here, only printing the times other
+    // marshals captured. Tabs: Print, Board, Admin (Admin keeps the printer settings).
+    val station = remember(selectedScreen) { PrintQueue.printStation(appContext) }
+    val tabs = if (station) listOf(
+        NavItem("Print", PrintIcon, 1),
+        NavItem("Board", Icons.AutoMirrored.Filled.List, 3),
+        NavItem("Admin", Icons.Default.Settings, 4)
+    ) else MARSHAL_TABS.mapIndexed { i, t -> t.copy(screen = i) }
+    if (tabs.none { it.screen == selectedScreen }) selectedScreen = tabs.first().screen
 
     val error by vm.error.collectAsState()
     val toast by vm.toastMessage.collectAsState()
@@ -90,11 +101,11 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
             Column {
                 HorizontalDivider(color = CardBorder)
                 NavigationBar(containerColor = CardBg, tonalElevation = 0.dp) {
-                    MARSHAL_TABS.forEachIndexed { idx, item ->
-                        val selected = selectedTab == idx
+                    tabs.forEach { item ->
+                        val selected = selectedScreen == item.screen
                         NavigationBarItem(
                             selected = selected,
-                            onClick  = { selectedTab = idx },
+                            onClick  = { selectedScreen = item.screen },
                             icon     = { Icon(item.icon, contentDescription = item.label) },
                             label    = {
                                 Text(
@@ -119,7 +130,7 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
         Column(modifier = Modifier.padding(padding)) {
             OfflineBanner(vm)
             Box(Modifier.weight(1f)) {
-            when (selectedTab) {
+            when (selectedScreen) {
                 0 -> StartMarshalScreen(vm = vm)
                 1 -> FinishMarshalScreen(vm = vm, marshalName = user.name)
                 2 -> SectionsStatusScreen(vm = vm)
