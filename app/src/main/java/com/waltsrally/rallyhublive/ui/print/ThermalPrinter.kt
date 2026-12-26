@@ -14,8 +14,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -52,6 +52,7 @@ object ThermalPrinter {
     private const val PREFS = "rhl_printer"
     private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val printLock = kotlinx.coroutines.sync.Mutex()
     private val lock = Mutex()
 
     fun settings(context: Context): Settings {
@@ -305,8 +306,15 @@ object ThermalPrinter {
         val app = context.applicationContext
         scope.launch {
             val msg = runCatching {
-                // The printer can only hold one copy: let the first finish printing before the next.
-                build(s).forEachIndexed { i, job -> if (i > 0) delay(7000); send(app, s, job) }
+                // One receipt at a time: a second tap waits here instead of opening the port twice.
+                printLock.withLock {
+                    val marker = java.io.File(app.filesDir, "printing.marker")
+                    marker.writeText(System.currentTimeMillis().toString())
+                    try {
+                        // The printer can only hold one copy: let the first finish printing before the next.
+                        build(s).forEachIndexed { i, job -> if (i > 0) delay(7000); send(app, s, job) }
+                    } finally { marker.delete() }
+                }
             }
                 .fold({ "Printing…" }, { "Printer error: ${it.message ?: it.javaClass.simpleName}. Check Admin › Printer." })
             Handler(Looper.getMainLooper()).post { Toast.makeText(app, msg, Toast.LENGTH_LONG).show() }

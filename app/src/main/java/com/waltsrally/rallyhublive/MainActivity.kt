@@ -24,6 +24,7 @@ import com.waltsrally.rallyhublive.viewmodel.AuthViewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashReport.install(this)
         installSplashScreen()   // system splash (logo on white) until the first frame
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             RallyHubTheme {
+                CrashReportDialog()
                 val auth: AuthViewModel = viewModel()
                 val user  by auth.user.collectAsState()
                 val ready by auth.ready.collectAsState()
