@@ -42,6 +42,8 @@ import com.waltsrally.rallyhublive.viewmodel.MarshalViewModel
 
 @Composable
 fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
+    val stationContext = LocalContext.current
+    if (remember { PrintQueue.printStation(stationContext) }) { PrintStationScreen(vm, marshalName); return }
     val sections        by vm.sections.collectAsState()
     val selectedSection by vm.selectedSection.collectAsState()
     val startedCars     by vm.startedCars.collectAsState()
@@ -56,30 +58,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
     // Every car with a time on this stage: also ones finished without a recorded start, and ones
     // timed on another phone or the dashboard that only show up in the stage results.
     val finishedCars = remember(startedCars, allCars, results, selectedSection) {
-        val fromCars = (startedCars + allCars).filter { it.hasFinished }.distinctBy { it.carNumber }
-        val known = fromCars.map { it.carNumber }.toSet()
-        val fromResults = results
-            .filter { r ->
-                val car = r.carNumber
-                car != null && car !in known &&
-                    (r.sectionCode == null || r.sectionCode == selectedSection?.sectionCode) &&
-                    (r.isDnf == 1 || r.elapsedSeconds != null || r.elapsedMs != null || r.finishTime != null || r.ffTime != null)
-            }
-            .distinctBy { it.carNumber }
-            .map { r ->
-                val listed = allCars.firstOrNull { it.carNumber == r.carNumber }
-                CarEntry(
-                    carNumber      = r.carNumber!!,
-                    driverName     = listed?.driverName ?: r.driverName.orEmpty(),
-                    coDriverName   = listed?.coDriverName ?: r.coDriverName.orEmpty(),
-                    carClass       = listed?.carClass.orEmpty(),
-                    startTime      = r.startTime ?: listed?.startTime,
-                    ffId           = "result",
-                    elapsedSeconds = r.elapsedSeconds ?: r.elapsedMs?.let { (it / 1000.0).toString() },
-                    isDnfRaw       = if (r.isDnf == 1) "1" else null
-                )
-            }
-        fromCars + fromResults
+        com.waltsrally.rallyhublive.viewmodel.finishedOnStage(selectedSection, startedCars + allCars, results)
     }
     var showFindCar by remember { mutableStateOf(false) }
 
@@ -138,25 +117,8 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
         onDispose { vm.stopFinishPolling() }
     }
 
-    val station = remember { PrintQueue.printStation(context) }
-
     TabletFrame {
-        if (station) {
-            PrintStationBody(
-                clock        = clock,
-                stage        = selectedSection?.sectionCode ?: "Pick stage",
-                stageName    = selectedSection?.sectionName.orEmpty(),
-                poll         = pollCountdown,
-                loading      = loading && finishedCars.isEmpty(),
-                toPrint      = readyCars,
-                printedCars  = finishedCars.filter { it.carNumber in printed || it.carNumber in skipped },
-                onPickStage  = { showSectionPicker = true },
-                onPrint      = { printCar(it) },
-                onSkip       = { PrintQueue.done(context, sid, it.carNumber, printed = false); queueVersion++ },
-                onFindCar    = { showFindCar = true },
-                onPrintAll   = { printAll() }
-            )
-        } else {
+        run {
             // One scrolling list, header included, so small screens get room for the cars.
             LazyColumn(
                 contentPadding      = PaddingValues(12.dp),
@@ -561,7 +523,7 @@ fun FinishedCarRow(car: CarEntry, printed: Boolean = false, onPrint: () -> Unit)
 
 /** Type a car number; prints its time card, or says why it can't. */
 @Composable
-private fun FindCarDialog(stage: String, onDismiss: () -> Unit, lookup: (String) -> String?) {
+internal fun FindCarDialog(stage: String, onDismiss: () -> Unit, lookup: (String) -> String?) {
     var number by remember { mutableStateOf("") }
     var message by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -595,118 +557,9 @@ private fun FindCarDialog(stage: String, onDismiss: () -> Unit, lookup: (String)
     )
 }
 
-// ── Print station (POS terminal): only finished crews, tap to print ─────────────
-
-@Composable
-private fun PrintStationBody(
-    clock: String, stage: String, stageName: String, poll: Int, loading: Boolean,
-    toPrint: List<CarEntry>, printedCars: List<CarEntry>,
-    onPickStage: () -> Unit, onPrint: (CarEntry) -> Unit, onSkip: (CarEntry) -> Unit,
-    onFindCar: () -> Unit, onPrintAll: () -> Unit
-) {
-    var showPrinted by remember { mutableStateOf(false) }
-    LazyColumn(
-        contentPadding      = PaddingValues(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier            = Modifier.fillMaxSize()
-    ) {
-        // Compact header: stage (tap to change) and clock on one line
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(BrandBlue)
-                    .clickable { onPickStage() }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stage, color = BrandBlue, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp,
-                     modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White)
-                         .padding(horizontal = 8.dp, vertical = 4.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(stageName.ifBlank { "Tap to choose stage" }, color = Color.White, fontSize = 14.sp,
-                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("$clock  ·  refresh ${poll}s", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp,
-                         fontFamily = FontFamily.Monospace)
-                }
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Change stage", tint = Color.White)
-            }
-        }
-
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("To print · ${toPrint.size}", color = Ink, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold,
-                     modifier = Modifier.weight(1f))
-                IconButton(onClick = onFindCar) {
-                    Icon(Icons.Default.Search, contentDescription = "Print by car number", tint = BrandBlue)
-                }
-            }
-        }
-
-        if (loading) {
-            item {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = BrandBlue)
-                }
-            }
-        } else if (toPrint.isEmpty()) {
-            item {
-                RallyCard(Modifier.fillMaxWidth()) {
-                    EmptyState(
-                        icon    = Icons.Default.CheckCircle,
-                        title   = "Nothing to print",
-                        message = "Crews appear here as soon as they finish $stage."
-                    )
-                }
-            }
-        } else {
-            items(toPrint, key = { "p_${it.carNumber}" }) { car ->
-                StationCard(car, onPrint = { onPrint(car) }, onSkip = { onSkip(car) })
-            }
-        }
-
-        if (printedCars.isNotEmpty()) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(CardBg)
-                        .clickable { showPrinted = !showPrinted }
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Success, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Printed · ${printedCars.size}", color = Ink, fontWeight = FontWeight.Bold,
-                         fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    Icon(if (showPrinted) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                         contentDescription = null, tint = InkMuted)
-                }
-            }
-            if (showPrinted) {
-                items(printedCars, key = { "d_${it.carNumber}" }) { car ->
-                    FinishedCarRow(car = car, printed = true, onPrint = { onPrint(car) })
-                }
-            }
-        }
-
-        item {
-            TextButton(onClick = onPrintAll, modifier = Modifier.fillMaxWidth()) {
-                Icon(PrintIcon, contentDescription = null, tint = BrandBlue, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Print stage results sheet", color = BrandBlue, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
 /** One finished crew: tap anywhere on the card to print its time card. */
 @Composable
-private fun StationCard(car: CarEntry, onPrint: () -> Unit, onSkip: () -> Unit) {
+internal fun StationCard(car: CarEntry, onPrint: () -> Unit, onSkip: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

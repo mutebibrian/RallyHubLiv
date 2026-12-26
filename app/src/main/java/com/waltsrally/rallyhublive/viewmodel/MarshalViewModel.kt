@@ -457,6 +457,59 @@ class MarshalViewModel(context: Context) : ViewModel() {
         }
     }
 
+    // ── Print station (POS): finished crews on every stage ──────────────────────
+
+    data class StationCard(val section: RhlSection, val car: CarEntry, val results: List<StageResult>)
+
+    private val _stationCards = MutableStateFlow<List<StationCard>>(emptyList())
+    val stationCards: StateFlow<List<StationCard>> = _stationCards
+    private val _stationLoading = MutableStateFlow(true)
+    val stationLoading: StateFlow<Boolean> = _stationLoading
+    private val stationCache = mutableMapOf<Int, List<StationCard>>()
+    private var stationJob: Job? = null
+
+    /** Every 15 s, fetches each stage's cars and times, so a crew finished on any stage can be printed. */
+    fun startStationPolling() {
+        if (stationJob?.isActive == true) return
+        stationJob = viewModelScope.launch {
+            while (true) {
+                refreshStation()
+                for (i in 15 downTo 1) { _pollCountdown.value = i; delay(1000) }
+            }
+        }
+    }
+
+    fun stopStationPolling() {
+        stationJob?.cancel()
+        stationJob = null
+    }
+
+    fun refreshStationNow() = viewModelScope.launch { refreshStation() }
+
+    private suspend fun refreshStation() {
+        if (_sections.value.isEmpty()) {
+            runCatching { RetrofitClient.api.getSections().sections }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { _sections.value = it }
+        }
+        for (sec in _sections.value) {
+            try {
+                val cars = RetrofitClient.api.getAllCars(sectionId = sec.id).cars.orEmpty()
+                val res = RetrofitClient.api.getResults(sectionId = sec.id).let { (it.times ?: it.results).orEmpty() }
+                markOnline()
+                stationCache[sec.id] = finishedOnStage(sec, cars, res).map { StationCard(sec, it, res) }
+            } catch (e: Exception) {
+                if (isOffline(e)) { markOffline(); break }   // keep what was fetched before
+            }
+        }
+        _stationCards.value = _sections.value.flatMap { stationCache[it.id].orEmpty() }
+        _stationLoading.value = false
+    }
+
+    /** Fresh times for one stage at print time (falls back to the last ones fetched). */
+    suspend fun stationResults(card: StationCard): List<StageResult> = try {
+        RetrofitClient.api.getResults(sectionId = card.section.id).let { (it.times ?: it.results).orEmpty() }
+    } catch (e: Exception) { card.results }
+
     fun loadBoard() {
         // get_board endpoint not implemented on server — use recent_times as board data
         loadResults()
@@ -464,4 +517,36 @@ class MarshalViewModel(context: Context) : ViewModel() {
 
     fun clearToast() { _toastMessage.value = null }
     fun clearError() { _error.value = null }
+}
+
+
+/**
+ * Every car with a time on a stage: also ones finished without a recorded start, and ones
+ * timed on another phone or the dashboard that only show up in the stage results.
+ */
+fun finishedOnStage(section: RhlSection?, cars: List<CarEntry>, results: List<StageResult>): List<CarEntry> {
+    val fromCars = cars.filter { it.hasFinished }.distinctBy { it.carNumber }
+    val known = fromCars.map { it.carNumber }.toSet()
+    val fromResults = results
+        .filter { r ->
+            val car = r.carNumber
+            car != null && car !in known &&
+                (r.sectionCode == null || r.sectionCode == section?.sectionCode) &&
+                (r.isDnf == 1 || r.elapsedSeconds != null || r.elapsedMs != null || r.finishTime != null || r.ffTime != null)
+        }
+        .distinctBy { it.carNumber }
+        .map { r ->
+            val listed = cars.firstOrNull { it.carNumber == r.carNumber }
+            CarEntry(
+                carNumber      = r.carNumber!!,
+                driverName     = listed?.driverName ?: r.driverName.orEmpty(),
+                coDriverName   = listed?.coDriverName ?: r.coDriverName.orEmpty(),
+                carClass       = listed?.carClass.orEmpty(),
+                startTime      = r.startTime ?: listed?.startTime,
+                ffId           = "result",
+                elapsedSeconds = r.elapsedSeconds ?: r.elapsedMs?.let { (it / 1000.0).toString() },
+                isDnfRaw       = if (r.isDnf == 1) "1" else null
+            )
+        }
+    return fromCars + fromResults
 }
