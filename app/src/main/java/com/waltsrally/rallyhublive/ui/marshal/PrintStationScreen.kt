@@ -141,7 +141,7 @@ fun PrintStationScreen(vm: MarshalViewModel, marshalName: String) {
                 toPrint.groupBy { it.section.id }.forEach { (_, group) ->
                     val sec = group.first().section
                     item(key = "h_${sec.id}") { StageHeader(sec, group.size) }
-                    items(group, key = { "p_${sec.id}_${it.car.carNumber}" }) { c ->
+                    items(group) { c ->
                         StationCard(c.car, onPrint = { print(c) },
                             onSkip = { PrintQueue.done(context, c.section.id, c.car.carNumber, printed = false); queueVersion++ })
                     }
@@ -172,7 +172,7 @@ fun PrintStationScreen(vm: MarshalViewModel, marshalName: String) {
                     printedCards.groupBy { it.section.id }.forEach { (_, group) ->
                         val sec = group.first().section
                         item(key = "dh_${sec.id}") { StageHeader(sec, group.size) }
-                        items(group, key = { "d_${sec.id}_${it.car.carNumber}" }) { c ->
+                        items(group) { c ->
                             FinishedCarRow(car = c.car, printed = true, onPrint = { print(c) })
                         }
                     }

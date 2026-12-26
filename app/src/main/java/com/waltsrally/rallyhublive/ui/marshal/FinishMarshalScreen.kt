@@ -162,7 +162,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                     // ── READY TO PRINT (every crew finished here, until printed) ─
                     if (readyCars.isNotEmpty()) {
                         item { SectionLabel("Ready to print · ${readyCars.size}") }
-                        items(readyCars, key = { "ready_${it.carNumber}" }) { car ->
+                        items(readyCars) { car ->
                             ReadyToPrintCard(
                                 car       = car,
                                 onPrint   = { printCar(car) },
@@ -185,7 +185,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                         }
                     } else {
                         item { SectionLabel("In transit") }
-                        items(inTransitCars, key = { it.carNumber }) { car ->
+                        items(inTransitCars) { car ->
                             InTransitCard(
                                 car       = car,
                                 isFlashed = flashedCar == car.carNumber,
@@ -235,7 +235,7 @@ fun FinishMarshalScreen(vm: MarshalViewModel, marshalName: String = "") {
                         }
 
                         if (finishedExpanded) {
-                            items(finishedCars, key = { "fin_${it.carNumber}" }) { car ->
+                            items(finishedCars) { car ->
                                 FinishedCarRow(car = car, printed = car.carNumber in printed, onPrint = { printCar(car) })
                             }
                         }

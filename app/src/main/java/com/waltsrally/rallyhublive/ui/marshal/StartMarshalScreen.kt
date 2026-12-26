@@ -101,7 +101,7 @@ fun StartMarshalScreen(vm: MarshalViewModel) {
                     verticalArrangement   = Arrangement.spacedBy(10.dp),
                     modifier              = Modifier.fillMaxSize()
                 ) {
-                    items(cars, key = { it.carNumber }) { car ->
+                    items(cars) { car ->
                         StartCarCell(
                             car       = car,
                             isFlashed = flashedCar == car.carNumber,

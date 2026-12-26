@@ -69,7 +69,7 @@ fun AdminScreen(vm: MarshalViewModel) {
                 }
             } else {
                 item { SectionLabel("${cars.size} cars · tap to edit") }
-                items(cars, key = { it.carNumber }) { car ->
+                items(cars) { car ->
                     AdminCarRow(car = car, onEdit = { editCar = car })
                 }
             }
