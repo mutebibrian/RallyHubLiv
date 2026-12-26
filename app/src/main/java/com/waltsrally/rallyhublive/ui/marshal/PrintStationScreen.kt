@@ -103,7 +103,7 @@ fun PrintStationScreen(vm: MarshalViewModel, marshalName: String) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("All stages", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Finished crews · all stages", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                         Text("$clock  ·  refresh ${poll}s", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp,
                              fontFamily = FontFamily.Monospace)
                     }

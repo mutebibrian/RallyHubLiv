@@ -43,10 +43,10 @@ fun MarshalRootScreen(user: UserInfo, auth: AuthViewModel) {
     var selectedScreen by rememberSaveable { mutableIntStateOf(tabPrefs.getInt("marshal_tab", 0)) }
     LaunchedEffect(selectedScreen) { tabPrefs.edit().putInt("marshal_tab", selectedScreen).apply() }
     // POS print station: no starting or finishing here, only printing the times other
-    // marshals captured. Tabs: Print, Board, Admin (Admin keeps the printer settings).
+    // marshals captured. Tabs: Finish (print only), Board, Admin (Admin keeps the printer settings).
     val station = remember(selectedScreen) { PrintQueue.printStation(appContext) }
     val tabs = if (station) listOf(
-        NavItem("Print", PrintIcon, 1),
+        NavItem("Finish", PrintIcon, 1),
         NavItem("Board", Icons.AutoMirrored.Filled.List, 3),
         NavItem("Admin", Icons.Default.Settings, 4)
     ) else MARSHAL_TABS.mapIndexed { i, t -> t.copy(screen = i) }
