@@ -51,9 +51,11 @@ class OfflineStore(context: Context) {
     @Synchronized fun outbox(): List<PendingTime> = read<List<PendingTime>>("outbox.json").orEmpty()
     @Synchronized fun saveOutbox(items: List<PendingTime>) = write("outbox.json", items)
 
-    @Synchronized fun sections(): List<RhlSection> = read<List<RhlSection>>("sections.json").orEmpty()
+    @Synchronized fun sections(): List<RhlSection> =
+        read<List<com.waltsrally.rallyhublive.data.models.RhlSectionRaw?>>("sections.json").orEmpty().mapNotNull { it?.toSection() }
     @Synchronized fun saveSections(list: List<RhlSection>) = write("sections.json", list)
 
-    @Synchronized fun cars(sectionId: Int): List<CarEntry>? = read<List<CarEntry>>("cars_$sectionId.json")
+    @Synchronized fun cars(sectionId: Int): List<CarEntry>? =
+        read<List<com.waltsrally.rallyhublive.data.models.CarEntryRaw?>>("cars_$sectionId.json")?.mapNotNull { it?.toEntry() }
     @Synchronized fun saveCars(sectionId: Int, list: List<CarEntry>) = write("cars_$sectionId.json", list)
 }

@@ -37,11 +37,28 @@ data class RhlSection(
     val status: String = "pending"   // "pending" | "running" | "complete"
 )
 
+/** A stage as the server sends it: any field can be missing or null. */
+data class RhlSectionRaw(
+    val id: Int? = null,
+    @SerializedName("section_code") val sectionCode: String? = null,
+    @SerializedName("section_name") val sectionName: String? = null,
+    @SerializedName("distance_km") val distanceKm: Double? = null,
+    val leg: Int? = null,
+    val status: String? = null
+) {
+    fun toSection(): RhlSection? = id?.let {
+        RhlSection(it, sectionCode?.takeIf { c -> c.isNotBlank() } ?: "SS$it", sectionName.orEmpty(),
+                   distanceKm ?: 0.0, leg ?: 1, status ?: "pending")
+    }
+}
+
 data class SectionsResponse(
     val ok: Boolean? = null,
-    val sections: List<RhlSection>? = null,
+    @SerializedName("sections") private val rawSections: List<RhlSectionRaw?>? = null,
     @SerializedName("event_id") val eventId: Int? = null
-)
+) {
+    val sections: List<RhlSection>? get() = rawSections?.mapNotNull { it?.toSection() }
+}
 
 // ── Cars ──────────────────────────────────────────────────────────────────────
 
@@ -62,11 +79,33 @@ data class CarEntry(
 /** Server flags arrive as 0/1, "0"/"1" or true/false. */
 fun String?.isTruthy(): Boolean = this == "1" || this.equals("true", ignoreCase = true)
 
+/**
+ * A car as the server sends it: any field can be missing or null (e.g. no co-driver).
+ * Gson ignores Kotlin's non-null types, so cars are read into this first and cleaned.
+ */
+data class CarEntryRaw(
+    @SerializedName("car_number") val carNumber: String? = null,
+    @SerializedName("driver_name") val driverName: String? = null,
+    @SerializedName("co_driver_name") val coDriverName: String? = null,
+    @SerializedName("car_class") val carClass: String? = null,
+    @SerializedName("start_time") val startTime: String? = null,
+    @SerializedName("ff_id") val ffId: String? = null,
+    @SerializedName("elapsed_seconds") val elapsedSeconds: String? = null,
+    @SerializedName("is_dnf") val isDnfRaw: String? = null
+) {
+    fun toEntry(): CarEntry? = carNumber?.takeIf { it.isNotBlank() }?.let {
+        CarEntry(it, driverName.orEmpty(), coDriverName.orEmpty(), carClass.orEmpty(),
+                 startTime, ffId, elapsedSeconds, isDnfRaw)
+    }
+}
+
 data class CarsResponse(
     val ok: Boolean? = null,
-    val cars: List<CarEntry>? = null,
+    @SerializedName("cars") private val rawCars: List<CarEntryRaw?>? = null,
     @SerializedName("section_id") val sectionId: Int? = null
-)
+) {
+    val cars: List<CarEntry>? get() = rawCars?.mapNotNull { it?.toEntry() }
+}
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 
