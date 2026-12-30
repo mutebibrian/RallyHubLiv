@@ -33,6 +33,47 @@ struct StartFocusView: View {
     @State private var now: Date = Date()
     @State private var clockTimer: Timer? = nil
     @State private var tapped = false
+    @State private var startAt: Date = Date()
+    @State private var startAtReady = false
+
+    private static let hms: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+    private var startAtText: String { Self.hms.string(from: startAt) }
+
+    /// Today at the clock time in a server timestamp ("yyyy-MM-dd HH:mm:ss…"), or nil.
+    private static func todayAt(_ ts: String?) -> Date? {
+        guard let ts = ts, ts.count >= 19 else { return nil }
+        let parts = ts.dropFirst(11).prefix(8).split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: parts[2], of: Date())
+    }
+
+    /// One minute after the latest start time on this stage, or the next free minute.
+    private func suggestedStart() -> Date {
+        let latest = vm.allCars.filter { $0.carNumber != car.carNumber }.compactMap { Self.todayAt($0.startTime) }.max()
+        if let l = latest {
+            let minute = Calendar.current.dateInterval(of: .minute, for: l)?.start ?? l
+            return minute.addingTimeInterval(60)
+        }
+        return RestartStartSheet.nextStartMinute()
+    }
+
+    private func stepButton(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 16, weight: .heavy))
+                .foregroundColor(.rhBrand)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(Color.white)
+                .cornerRadius(12)
+        }
+        .disabled(tapped)
+    }
 
     private var clockMain: String {
         let c = Calendar.current.dateComponents([.hour, .minute, .second], from: now)
@@ -139,24 +180,45 @@ struct StartFocusView: View {
 
                 Spacer(minLength: 28)
 
-                // ── START BUTTON ──────────────────────────────
+                // ── START TIME: set with + / − (no need to tap at the instant) ──
+                VStack(spacing: 8) {
+                    Text("START TIME")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.white.opacity(0.55))
+                        .tracking(3)
+                    HStack(spacing: 10) {
+                        stepButton("−1 min") { startAt = startAt.addingTimeInterval(-60) }
+                        Text(startAtText)
+                            .font(.system(size: 36, weight: .heavy, design: .monospaced))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .frame(maxWidth: .infinity)
+                        stepButton("+1 min") { startAt = startAt.addingTimeInterval(60) }
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 14)
+
                 Button(action: {
                     guard !tapped else { return }
                     tapped = true
+                    let time = startAtText
                     Task {
-                        await vm.recordActualStart(car: car.carNumber)
+                        await vm.setStartTime(car: car.carNumber, time: time)
                         await MainActor.run { isPresented = false }
                     }
                 }) {
                     HStack(spacing: 12) {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 32, weight: .bold))
-                        Text("START")
-                            .font(.system(size: 38, weight: .heavy))
-                            .tracking(2)
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 30, weight: .bold))
+                        Text("SET \(startAtText)")
+                            .font(.system(size: 32, weight: .heavy, design: .monospaced))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 26)
+                    .padding(.vertical, 22)
                     .background(tapped ? Color.rhGreen.opacity(0.5) : Color.rhGreen)
                     .foregroundColor(.white)
                     .cornerRadius(22)
@@ -165,18 +227,28 @@ struct StartFocusView: View {
                 .disabled(vm.isBusy || tapped)
                 .padding(.horizontal, 24)
 
-                // ── INSTRUCTION HINT ──────────────────────────
-                Text("Tap START the instant the car's front wheel crosses the ramp line")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 32)
-                    .padding(.top, 14)
+                // Still possible: record the exact instant the car leaves.
+                Button(action: {
+                    guard !tapped else { return }
+                    tapped = true
+                    Task {
+                        await vm.recordActualStart(car: car.carNumber)
+                        await MainActor.run { isPresented = false }
+                    }
+                }) {
+                    Label("Start now (tap as the car leaves)", systemImage: "play.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.75))
+                        .padding(.vertical, 10)
+                }
+                .disabled(vm.isBusy || tapped)
+                .padding(.top, 6)
 
                 Spacer(minLength: 24)
             }
         }
         .onAppear {
+            if !startAtReady { startAt = suggestedStart(); startAtReady = true }
             clockTimer = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { _ in
                 now = Date()
             }

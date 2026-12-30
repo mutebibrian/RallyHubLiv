@@ -296,6 +296,25 @@ final class MarshalViewModel: ObservableObject {
         await capture(.start, car: car)
     }
 
+    /// Sets a car's start time ("HH:mm:ss") chosen with the + / − buttons, instead of
+    /// tapping START at the moment the car leaves.
+    func setStartTime(car: String, time: String) async {
+        guard let section = selectedSection else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            let r = try await APIService.shared.setStartTime(sectionId: section.id, car: car, startTime: time)
+            if r.ok == false || r.error != nil {
+                setResult("❌ \(r.error ?? "Could not set the start time")", isError: true)
+                return
+            }
+            setResult("✅ Car #\(car) start time \(time)", isError: false)
+            await loadAllCars()
+        } catch {
+            setResult(error.localizedDescription, isError: true)
+        }
+    }
+
     /// Cancels a car's recorded start and gives it a new start time ("HH:mm:ss").
     /// Optionally sends the crew an urgent COM message with the new time.
     func restartCar(_ car: String, newTime: String, reason: String?, notifyDriver: Bool) async {
