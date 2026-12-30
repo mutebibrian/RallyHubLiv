@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import com.waltsrally.rallyhublive.data.offline.TimeSync
 
 /** A COM signal from another car (or urgent message from control) shown full-screen. */
 data class IncomingAlert(
@@ -51,6 +52,9 @@ data class IncomingAlert(
 class DriverComViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
+        private val START_RE = Regex("""(?i)start time(?:\s+is)?\s+(\d{1,2}):(\d{2}):(\d{2})""")
+        private val CAR_RE   = Regex("""(?i)car\s*#\s*([A-Za-z0-9]+)""")
+        private val STAGE_RE = Regex("""^\s*([A-Za-z]{1,3}\d+[A-Za-z]?)\b""")
         const val ALERT_RADIUS_M = 500.0
         private const val POLL_MS = 2_000L
     }
@@ -74,6 +78,15 @@ class DriverComViewModel(app: Application) : AndroidViewModel(app) {
     private val _lastSent = MutableStateFlow("")
     val lastSent: StateFlow<String> = _lastSent
 
+    /** This crew's next start (from a marshal's START TIME message), for the countdown. */
+    data class StartSlot(val stage: String?, val startMs: Long)
+    private val _nextStart = MutableStateFlow<StartSlot?>(null)
+    val nextStart: StateFlow<StartSlot?> = _nextStart
+    /** Starts the crew closed the countdown for (shown once each). */
+    private val _dismissedStart = MutableStateFlow<Long?>(null)
+    val dismissedStart: StateFlow<Long?> = _dismissedStart
+    fun dismissCountdown() { _dismissedStart.value = _nextStart.value?.startMs }
+
     private var myCar: String? = null
     private var pollJob: Job? = null
     private var lastCommId = 0
@@ -86,6 +99,8 @@ class DriverComViewModel(app: Application) : AndroidViewModel(app) {
 
     private val listener = LocationListener { onLocation(it) }
     private var listening = false
+
+    init { TimeSync.init(app) }
 
     fun start(car: String?) {
         myCar = car
@@ -171,6 +186,8 @@ class DriverComViewModel(app: Application) : AndroidViewModel(app) {
             val new = RetrofitClient.api.getComms(since = lastCommId).comms.orEmpty()
             // The first load is history: remember where it ends but don't alarm for it.
             val fresh = if (commsPrimed) new.filter { it.id > lastCommId } else emptyList()
+            // History on the first load: still pick up a start time that is yet to come.
+            if (!commsPrimed) new.sortedBy { it.id }.forEach { readStartTime(it) }
             new.maxOfOrNull { it.id }?.let { if (it > lastCommId) lastCommId = it }
             commsPrimed = true
             fresh.sortedBy { it.id }.forEach { handleIncoming(it) }
@@ -178,6 +195,7 @@ class DriverComViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleIncoming(c: CommItem) {
+        if (readStartTime(c) && c.priority != "urgent") { alarm.chirp(); return }
         val sig = ComSignal.parse(c.message)
         if (sig == null) {
             if (c.priority == "urgent") present(IncomingAlert(c.id, null, null, null, c.message))
@@ -202,6 +220,22 @@ class DriverComViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (relevant) present(IncomingAlert(c.id, sig.kind, sig.car, distance, c.message))
+    }
+
+    /**
+     * "SS1A START TIME 09:02:00 · Car #3" or "... Your NEW start time is 09:05:00. Car #3":
+     * sets [nextStart]. Returns true for a start-time message (even one for another car).
+     */
+    private fun readStartTime(c: CommItem): Boolean {
+        val m = START_RE.find(c.message) ?: return false
+        val car = CAR_RE.find(c.message)?.groupValues?.get(1)
+        if (car != null && myCar != null && !car.equals(myCar, ignoreCase = true)) return true
+        val (h, mi, s) = m.destructured
+        val day = TimeSync.formatServer(TimeSync.now(), withFraction = false).substring(0, 10)
+        val ms = TimeSync.parseServer("%s %02d:%s:%s".format(day, h.toInt(), mi, s)) ?: return true
+        if (ms < TimeSync.now() - 5_000) return true          // already gone
+        _nextStart.value = StartSlot(STAGE_RE.find(c.message)?.groupValues?.get(1)?.uppercase(), ms)
+        return true
     }
 
     /** True when the target is roughly in front of us (±90° of travel). Stationary: can't tell, so yes. */

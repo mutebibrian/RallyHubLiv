@@ -146,6 +146,11 @@ fun DriverRootScreen(user: UserInfo, auth: AuthViewModel) {
     }
 
     // Our car stopped on stage: countdown before warning the cars behind
+    val nextStart by com.nextStart.collectAsState()
+    val dismissedStart by com.dismissedStart.collectAsState()
+    nextStart?.let { slot ->
+        if (slot.startMs != dismissedStart) StartCountdownOverlay(slot, onClose = { com.dismissCountdown() })
+    }
     stopCountdown?.let { left ->
         StopCountdownOverlay(left, onOK = { com.cancelStopCountdown() }, onSendNow = { com.sendStoppedNow() })
     }

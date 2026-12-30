@@ -355,7 +355,18 @@ class MarshalViewModel(context: Context) : ViewModel() {
                     body  = SetAdminStartRequest(sectionId = sid, carNumber = carNumber, startTime = timeString)
                 )
                 if (resp.ok == true) {
-                    _toastMessage.value = "✅ Car #$carNumber set to ${resp.startTime?.substring(11, 19) ?: timeString}"
+                    val set = resp.startTime?.takeIf { it.length >= 19 }?.substring(11, 19) ?: timeString
+                    // Tell the crew: their app shows READY, the countdown and GO in the last minute.
+                    val code = _selectedSection.value?.sectionCode.orEmpty()
+                    val sent = runCatching {
+                        RetrofitClient.api.sendComm(body = mapOf(
+                            "message"    to "$code START TIME $set · Car #$carNumber".trim(),
+                            "target"     to "specific",
+                            "target_car" to carNumber,
+                            "priority"   to "normal"
+                        ))
+                    }.getOrNull()?.let { it.ok != false && it.error == null } ?: false
+                    _toastMessage.value = "✅ Car #$carNumber set to $set" + if (sent) " · sent to driver" else ""
                     loadAllCars()
                 } else {
                     _error.value = resp.error ?: "Failed"
@@ -384,7 +395,7 @@ class MarshalViewModel(context: Context) : ViewModel() {
                         val sent = runCatching {
                             RetrofitClient.api.sendComm(
                                 body = mapOf(
-                                    "message"    to "${section.sectionCode} start cancelled$why. Your NEW start time is $newTime.",
+                                    "message"    to "${section.sectionCode} start cancelled$why. Your NEW start time is $newTime. Car #$carNumber",
                                     "target"     to "specific",
                                     "target_car" to carNumber,
                                     "priority"   to "urgent"
