@@ -1,3 +1,4 @@
+import AudioToolbox
 import SwiftUI
 import CoreLocation
 
@@ -46,6 +47,12 @@ struct DriverRootView: View {
                     Task { await vm.dismissFlash() }
                 }
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
+            }
+
+            // Start countdown: READY in the last minute, 10…1, then GO
+            if let slot = vm.nextStart, slot.start != vm.dismissedStart {
+                StartCountdownOverlay(slot: slot) { vm.dismissCountdown() }
+                    .zIndex(25)
             }
 
             // Our car stopped on stage: countdown before warning the cars behind
@@ -99,5 +106,72 @@ struct DriverRootView: View {
                 .background(Color.rhRed)
                 .cornerRadius(10)
         }
+    }
+}
+
+
+// MARK: - Start countdown (driver)
+/// Full screen from one minute before the crew's start time: READY with the time
+/// left, then a red 10…1 with beeps, then a green GO!. Uses the server-synced clock.
+struct StartCountdownOverlay: View {
+    let slot: DriverViewModel.StartSlot
+    let onClose: () -> Void
+
+    @State private var lastBeep = Int.max
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+            let left = slot.start.timeIntervalSince(TimeSync.shared.now())
+            let secs = Int(left.rounded(.up))
+            if left <= 60 && left > -4 {
+                content(secs)
+                    .onChange(of: secs) { s in beep(s) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ secs: Int) -> some View {
+        let (bg, big, small): (Color, String, String) =
+            secs <= 0  ? (Color(red: 0.11, green: 0.56, blue: 0.24), "GO!", "Go go go") :
+            secs <= 10 ? (Color(red: 0.78, green: 0.16, blue: 0.16), "\(secs)", "Get ready to go") :
+                         (Color(red: 0.88, green: 0.63, blue: 0.0), "READY", String(format: "Start in %d:%02d", secs / 60, secs % 60))
+        ZStack(alignment: .topTrailing) {
+            bg.ignoresSafeArea()
+            VStack(spacing: 8) {
+                Text([slot.stage, "START"].compactMap { $0 }.joined(separator: "  ·  "))
+                    .font(.system(size: 20, weight: .bold)).tracking(3)
+                    .foregroundColor(.white.opacity(0.85))
+                Text(big)
+                    .font(.system(size: big.count <= 3 ? 180 : 110, weight: .heavy, design: .monospaced))
+                    .foregroundColor(.white)
+                    .lineLimit(1).minimumScaleFactor(0.3)
+                Text(small)
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundColor(.white)
+                if secs > 10 {
+                    Text(String(TimeSync.shared.formatServer(slot.start, fraction: false).suffix(8)))
+                        .font(.system(size: 22, weight: .bold, design: .monospaced))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 16)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+            }
+            .padding(.top, 8).padding(.trailing, 8)
+        }
+    }
+
+    private func beep(_ s: Int) {
+        guard s != lastBeep else { return }
+        lastBeep = s
+        if s == 0 { AudioServicesPlaySystemSound(1005) }                  // GO
+        else if (1...5).contains(s) { AudioServicesPlaySystemSound(1057) }
+        else if s == 30 || s == 10 { AudioServicesPlaySystemSound(1052) }
     }
 }

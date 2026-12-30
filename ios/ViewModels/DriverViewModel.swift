@@ -30,6 +30,13 @@ final class DriverViewModel: ObservableObject {
     @Published var stopCountdown: Int? = nil
     @Published var lastSent = ""
 
+    /// This crew's next start (from a marshal's START TIME message), for the countdown.
+    struct StartSlot: Equatable { let stage: String?; let start: Date }
+    @Published var nextStart: StartSlot? = nil
+    /// The start the crew closed the countdown for (shown once each).
+    @Published var dismissedStart: Date? = nil
+    func dismissCountdown() { dismissedStart = nextStart?.start }
+
     private var commsPrimed = false
     private var wasMovingFast = false
     private var stillSince: Date? = nil
@@ -74,6 +81,8 @@ final class DriverViewModel: ObservableObject {
             let new = r.comms ?? []
             // The first load is history: remember where it ends but don't alarm for it.
             let fresh = commsPrimed ? new.filter { $0.id > lastCommId } : []
+            // History on the first load: still pick up a start time that is yet to come.
+            if !commsPrimed { for c in new.sorted(by: { $0.id < $1.id }) { _ = readStartTime(c) } }
             for c in new where c.id > lastCommId { lastCommId = c.id }
             commsPrimed = true
             if !new.isEmpty { comms = new }
@@ -155,6 +164,7 @@ final class DriverViewModel: ObservableObject {
     static let alertRadius: Double = 500
 
     private func handleIncoming(_ c: Comm) {
+        if readStartTime(c) && c.priority != "urgent" { AlarmPlayer.shared.chirp(); return }
         if let sig = ComSignal.parse(c.message) {
             if let car = sig.car, car == user?.car { return }   // our own signal
 
@@ -175,6 +185,28 @@ final class DriverViewModel: ObservableObject {
         } else if c.priority == "urgent" {
             present(IncomingAlert(id: c.id, kind: nil, car: nil, distanceMeters: nil, text: c.message))
         }
+    }
+
+    /// "SS1A START TIME 09:02:00 · Car #3" or "... Your NEW start time is 09:05:00. Car #3":
+    /// sets `nextStart`. Returns true for any start-time message (even one for another car).
+    private func readStartTime(_ c: Comm) -> Bool {
+        let text = c.message
+        func groups(_ pattern: String) -> [String]? {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
+            return (1..<m.numberOfRanges).compactMap { Range(m.range(at: $0), in: text).map { String(text[$0]) } }
+        }
+        guard let t = groups(#"start time(?:\s+is)?\s+(\d{1,2}):(\d{2}):(\d{2})"#), t.count == 3,
+              let h = Int(t[0]) else { return false }
+        if let car = groups(#"car\s*#\s*([A-Za-z0-9]+)"#)?.first, let mine = user?.car,
+           car.caseInsensitiveCompare(mine) != .orderedSame { return true }
+        let now = TimeSync.shared.now()
+        let day = String(TimeSync.shared.formatServer(now, fraction: false).prefix(10))
+        guard let start = TimeSync.shared.parseServer(String(format: "%@ %02d:%@:%@", day, h, t[1], t[2])) else { return true }
+        if start < now.addingTimeInterval(-5) { return true }        // already gone
+        let stage = groups(#"^\s*([A-Za-z]{1,3}\d+[A-Za-z]?)\b"#)?.first?.uppercased()
+        nextStart = StartSlot(stage: stage, start: start)
+        return true
     }
 
     /// True when `target` is roughly in front of us (within ±90° of our direction of travel).

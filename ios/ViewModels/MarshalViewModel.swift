@@ -308,7 +308,12 @@ final class MarshalViewModel: ObservableObject {
                 setResult("❌ \(r.error ?? "Could not set the start time")", isError: true)
                 return
             }
-            setResult("✅ Car #\(car) start time \(time)", isError: false)
+            // Tell the crew: their app shows READY, the countdown and GO in the last minute.
+            let resp = try? await APIService.shared.sendComm(
+                message: "\(section.sectionCode) START TIME \(time) · Car #\(car)",
+                target: "specific", targetCar: car, priority: "normal")
+            let sent = resp != nil && resp?.ok != false && resp?.error == nil
+            setResult("✅ Car #\(car) start time \(time)" + (sent ? " · sent to driver" : ""), isError: false)
             await loadAllCars()
         } catch {
             setResult(error.localizedDescription, isError: true)
@@ -331,7 +336,7 @@ final class MarshalViewModel: ObservableObject {
             if notifyDriver {
                 let why = reason.map { " (\($0))" } ?? ""
                 let resp = try? await APIService.shared.sendComm(
-                    message: "\(section.sectionCode) start cancelled\(why). Your NEW start time is \(newTime).",
+                    message: "\(section.sectionCode) start cancelled\(why). Your NEW start time is \(newTime). Car #\(car)",
                     target: "specific", targetCar: car, priority: "urgent")
                 let sent = resp != nil && resp?.ok != false && resp?.error == nil
                 msg += sent ? " · driver notified" : " · driver NOT notified"
