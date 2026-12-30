@@ -27,7 +27,7 @@ private val RESTART_REASONS = listOf("False start", "Timing fault", "Wrong car",
 private val HMS = DateTimeFormatter.ofPattern("HH:mm:ss")
 
 /** First full minute that leaves the crew at least 30 seconds to get ready. */
-private fun nextStartMinute(now: LocalTime = LocalTime.now()): LocalTime {
+internal fun nextStartMinute(now: LocalTime = LocalTime.now()): LocalTime {
     var t = now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
     if (ChronoUnit.SECONDS.between(now, t) < 30) t = t.plusMinutes(1)
     return t
@@ -167,7 +167,7 @@ fun RestartStartDialog(
 }
 
 @Composable
-private fun StepButton(label: String, onClick: () -> Unit) {
+internal fun StepButton(label: String, onClick: () -> Unit) {
     FilledTonalButton(
         onClick        = onClick,
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),

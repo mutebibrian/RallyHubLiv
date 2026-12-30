@@ -2,6 +2,9 @@ package com.waltsrally.rallyhublive.ui.marshal
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -88,6 +91,7 @@ fun AdminScreen(vm: MarshalViewModel) {
     editCar?.let { car ->
         SetStartTimeDialog(
             car       = car,
+            others    = cars,
             onSet     = { time -> vm.setAdminStartTime(car.carNumber, time); editCar = null },
             onDismiss = { editCar = null }
         )
@@ -131,45 +135,63 @@ fun AdminCarRow(car: CarEntry, onEdit: () -> Unit) {
     }
 }
 
+/**
+ * Start time for one car, set with + and − buttons (no typing). Opens on the car's start
+ * time, or else one minute after the latest start time on this stage, or the next free minute.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SetStartTimeDialog(car: CarEntry, onSet: (String) -> Unit, onDismiss: () -> Unit) {
-    var timeText by remember { mutableStateOf(clockPart(car.startTime) ?: "") }
-    val valid = Regex("""^\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?$""").matches(timeText.trim())
+fun SetStartTimeDialog(car: CarEntry, others: List<CarEntry> = emptyList(), onSet: (String) -> Unit, onDismiss: () -> Unit) {
+    fun parse(ts: String?) = clockPart(ts)?.let { runCatching { java.time.LocalTime.parse(it) }.getOrNull() }
+    var time by remember {
+        mutableStateOf(
+            parse(car.startTime)
+                ?: others.filter { it.carNumber != car.carNumber }.mapNotNull { parse(it.startTime) }.maxOrNull()
+                    ?.truncatedTo(java.time.temporal.ChronoUnit.MINUTES)?.plusMinutes(1)
+                ?: nextStartMinute()
+        )
+    }
+    val hms = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor   = CardBg,
         title = { Text("Start time · Car #${car.carNumber}", fontWeight = FontWeight.Bold) },
         text  = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(car.driverName, color = InkMuted, fontSize = 14.sp)
-                Spacer(Modifier.height(16.dp))
-                OutlinedTextField(
-                    value         = timeText,
-                    onValueChange = { timeText = it },
-                    label         = { Text("Start time (HH:MM:SS)") },
-                    placeholder   = { Text("08:30:00") },
-                    singleLine    = true,
-                    isError       = timeText.isNotBlank() && !valid,
-                    supportingText = {
-                        if (timeText.isNotBlank() && !valid) Text("Use 24-hour time, e.g. 08:30:00")
-                    },
-                    textStyle     = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 18.sp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor   = BrandBlue,
-                        unfocusedBorderColor = CardBorder,
-                        focusedLabelColor    = BrandBlue,
-                        cursorColor          = BrandBlue
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(BrandBlueLight)
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StepButton("−1 min") { time = time.minusMinutes(1) }
+                    Text(
+                        text       = time.format(hms),
+                        color      = BrandBlue,
+                        fontSize   = 28.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace,
+                        textAlign  = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier   = Modifier.weight(1f)
+                    )
+                    StepButton("+1 min") { time = time.plusMinutes(1) }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StepButton("−1 h")  { time = time.minusHours(1) }
+                    StepButton("+1 h")  { time = time.plusHours(1) }
+                    StepButton("−10 s") { time = time.minusSeconds(10) }
+                    StepButton("+10 s") { time = time.plusSeconds(10) }
+                    StepButton("Next minute") { time = nextStartMinute() }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSet(timeText.trim()) },
-                enabled = valid,
+                onClick = { onSet(time.format(hms)) },
                 colors  = ButtonDefaults.buttonColors(containerColor = BrandBlue)
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
